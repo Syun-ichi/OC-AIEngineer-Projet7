@@ -1,0 +1,10 @@
+# PyTorch avec support CUDA 13.0
+# Installation: pip install -r requirements-cuda.txt
+# OU directement: pip install torch torchvision torchaudio --index-url https://download.pytorch.org/whl/cu130
+
+--index-url https://download.pytorch.org/whl/cu130
+--extra-index-url https://pypi.org/simple
+torch
+torchvision
+torchaudio
+
