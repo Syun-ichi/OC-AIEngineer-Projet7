@@ -11,6 +11,9 @@ from app.api.schemas import TweetInput, PredictionOutput, FeedbackInput
 from app.api.models import get_model_loader
 
 # Azure Application Insights
+HAS_APP_INSIGHTS = False
+tracer = None
+
 try:
     from opencensus.ext.azure.log_exporter import AzureLogHandler
     from opencensus.trace import config_integration
@@ -18,23 +21,35 @@ try:
     from opencensus.trace.tracer import Tracer
     from opencensus.trace.samplers import ProbabilitySampler
     
-    APP_INSIGHTS_CONNECTION_STRING = os.getenv("APPLICATIONINSIGHTS_CONNECTION_STRING")
-    HAS_APP_INSIGHTS = APP_INSIGHTS_CONNECTION_STRING is not None
+    APP_INSIGHTS_CONNECTION_STRING = os.getenv("APPLICATIONINSIGHTS_CONNECTION_STRING", "").strip()
+    HAS_APP_INSIGHTS = bool(APP_INSIGHTS_CONNECTION_STRING)
     
     if HAS_APP_INSIGHTS:
-        config_integration.trace_integrations(['logging', 'requests'])
-        
-        # Logger
-        logger = logging.getLogger(__name__)
-        logger.addHandler(AzureLogHandler(connection_string=APP_INSIGHTS_CONNECTION_STRING))
-        
-        # Tracer
-        exporter = AzureExporter(connection_string=APP_INSIGHTS_CONNECTION_STRING)
-        tracer = Tracer(exporter=exporter, sampler=ProbabilitySampler(1.0))
+        try:
+            # Essayer d'initialiser les intégrations (peuvent échouer si les modules ne sont pas disponibles)
+            try:
+                config_integration.trace_integrations(['logging', 'requests'])
+            except Exception as e:
+                # Les intégrations logging/requests peuvent ne pas être disponibles
+                # Ce n'est pas critique, on continue sans elles
+                pass
+            
+            # Logger
+            logger = logging.getLogger(__name__)
+            logger.addHandler(AzureLogHandler(connection_string=APP_INSIGHTS_CONNECTION_STRING))
+            
+            # Tracer
+            exporter = AzureExporter(connection_string=APP_INSIGHTS_CONNECTION_STRING)
+            tracer = Tracer(exporter=exporter, sampler=ProbabilitySampler(1.0))
+        except Exception as e:
+            # Si l'initialisation échoue (connection string invalide, etc.), on continue sans App Insights
+            HAS_APP_INSIGHTS = False
+            tracer = None
+            logging.warning(f"Impossible d'initialiser Azure Application Insights: {e}. L'application continuera sans monitoring.")
 except ImportError:
+    # opencensus n'est pas installé ou les modules ne sont pas disponibles
     HAS_APP_INSIGHTS = False
     tracer = None
-    logger = logging.getLogger(__name__)
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
@@ -50,10 +65,16 @@ async def lifespan(app: FastAPI):
     global model_loader
     
     # Startup
-    logger.info("Chargement du modèle...")
-    model_type = os.getenv("MODEL_TYPE", "advanced")
-    model_loader = get_model_loader(model_type=model_type)
-    logger.info(f"Modèle chargé: {model_loader.model_version}")
+    try:
+        logger.info("Chargement du modèle...")
+        model_type = os.getenv("MODEL_TYPE", "advanced")
+        logger.info(f"Type de modèle demandé: {model_type}")
+        model_loader = get_model_loader(model_type=model_type)
+        logger.info(f"Modèle chargé avec succès: {model_loader.model_version}")
+    except Exception as e:
+        logger.error(f"Erreur lors du chargement du modèle: {e}", exc_info=True)
+        logger.warning("L'API démarre sans modèle. Les endpoints /predict retourneront une erreur 503.")
+        model_loader = None
     
     yield
     
@@ -109,7 +130,11 @@ async def predict(tweet: TweetInput):
     global model_loader
     
     if model_loader is None:
-        raise HTTPException(status_code=503, detail="Modèle non chargé")
+        logger.warning("Tentative de prédiction alors que le modèle n'est pas chargé")
+        raise HTTPException(
+            status_code=503, 
+            detail="Service temporairement indisponible: le modèle n'a pas pu être chargé au démarrage. Vérifiez les logs pour plus de détails."
+        )
     
     try:
         if HAS_APP_INSIGHTS and tracer:
@@ -126,9 +151,15 @@ async def predict(tweet: TweetInput):
             model_version=model_loader.model_version
         )
     
+    except ValueError as e:
+        logger.error(f"Erreur de validation lors de la prédiction: {e}", exc_info=True)
+        raise HTTPException(status_code=503, detail=f"Modèle non disponible: {str(e)}")
     except Exception as e:
         logger.error(f"Erreur lors de la prédiction: {e}", exc_info=True)
-        raise HTTPException(status_code=500, detail=f"Erreur lors de la prédiction: {str(e)}")
+        import traceback
+        error_detail = f"Erreur lors de la prédiction: {str(e)}"
+        logger.error(f"Traceback complet: {traceback.format_exc()}")
+        raise HTTPException(status_code=500, detail=error_detail)
 
 
 @app.post("/feedback")

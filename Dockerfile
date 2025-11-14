@@ -1,4 +1,4 @@
-# Dockerfile pour Azure Web App
+# Dockerfile optimisé pour l'API
 FROM python:3.11-slim
 
 WORKDIR /app
@@ -9,12 +9,20 @@ RUN apt-get update && apt-get install -y \
     g++ \
     && rm -rf /var/lib/apt/lists/*
 
-# Copier requirements et installer
+# Copier uniquement requirements.txt d'abord (pour le cache Docker)
 COPY requirements.txt .
+
+# Installer les dépendances Python
 RUN pip install --no-cache-dir -r requirements.txt
 
-# Copier le code
-COPY . .
+# Copier uniquement les fichiers nécessaires pour l'API
+# Structure du package app
+COPY app/__init__.py app/
+COPY app/api/ app/api/
+
+# Module ml nécessaire (preprocess.py utilisé par models.py)
+COPY ml/__init__.py ml/
+COPY ml/preprocess.py ml/
 
 # Créer les répertoires nécessaires
 RUN mkdir -p models data/processed

@@ -8,15 +8,20 @@ import numpy as np
 import logging
 import torch
 import tempfile
+import time
+import matplotlib
+matplotlib.use('Agg')  # Backend non-interactif pour éviter les problèmes
+import matplotlib.pyplot as plt
+import seaborn as sns
+from sklearn.metrics import accuracy_score, precision_recall_fscore_support, roc_auc_score, roc_curve, auc, classification_report
 from transformers import AutoTokenizer, AutoModelForSequenceClassification, Trainer, TrainingArguments
 from transformers import DataCollatorWithPadding
 from datasets import Dataset
-from sklearn.metrics import accuracy_score, precision_recall_fscore_support, roc_auc_score
 
 # Ajouter le répertoire racine au path
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
-from ml.metrics import compute_metrics
+from ml.metrics import compute_metrics, get_confusion_matrix
 from mlflow_config import start_run
 import mlflow
 import mlflow.pytorch
@@ -80,8 +85,62 @@ def compute_metrics_bert(eval_pred):
     }
 
 
+def plot_confusion_matrix(y_true, y_pred, output_path: str):
+    """Génère et sauvegarde une matrice de confusion."""
+    cm = get_confusion_matrix(y_true, y_pred)
+    
+    plt.figure(figsize=(8, 6))
+    sns.heatmap(cm, annot=True, fmt='d', cmap='Blues', 
+                xticklabels=['Negative', 'Positive'],
+                yticklabels=['Negative', 'Positive'])
+    plt.title('Matrice de confusion')
+    plt.ylabel('Vraie classe')
+    plt.xlabel('Classe prédite')
+    plt.tight_layout()
+    plt.savefig(output_path, dpi=150, bbox_inches='tight')
+    plt.close()
+    logger.info(f"Matrice de confusion sauvegardée: {output_path}")
+
+
+def plot_roc_curve(y_true, y_proba, output_path: str):
+    """Génère et sauvegarde une courbe ROC."""
+    fpr, tpr, _ = roc_curve(y_true, y_proba)
+    roc_auc = auc(fpr, tpr)
+    
+    plt.figure(figsize=(8, 6))
+    plt.plot(fpr, tpr, color='darkorange', lw=2, 
+             label=f'ROC curve (AUC = {roc_auc:.4f})')
+    plt.plot([0, 1], [0, 1], color='navy', lw=2, linestyle='--', label='Random')
+    plt.xlim([0.0, 1.0])
+    plt.ylim([0.0, 1.05])
+    plt.xlabel('Taux de faux positifs')
+    plt.ylabel('Taux de vrais positifs')
+    plt.title('Courbe ROC')
+    plt.legend(loc="lower right")
+    plt.grid(True, alpha=0.3)
+    plt.tight_layout()
+    plt.savefig(output_path, dpi=150, bbox_inches='tight')
+    plt.close()
+    logger.info(f"Courbe ROC sauvegardée: {output_path}")
+
+
+def save_classification_report(y_true, y_pred, output_path: str):
+    """Sauvegarde le rapport de classification dans un fichier texte."""
+    report = classification_report(y_true, y_pred, 
+                                   target_names=['Negative', 'Positive'])
+    
+    with open(output_path, 'w', encoding='utf-8') as f:
+        f.write("Rapport de classification\n")
+        f.write("=" * 50 + "\n\n")
+        f.write(report)
+    
+    logger.info(f"Rapport de classification sauvegardé: {output_path}")
+
+
 def main():
     """Point d'entrée principal."""
+    start_time = time.time()  # Mesurer le temps de début
+    
     try:
         logger.info("=== Évaluation de BERT ===")
         
@@ -203,7 +262,33 @@ def main():
                 'batch_size': 16,
             })
             
+            # Calculer et logger la durée d'exécution
+            elapsed_time = time.time() - start_time
+            mlflow.log_metric("training_duration_seconds", elapsed_time)
+            mlflow.log_metric("training_duration_minutes", elapsed_time / 60)
+            logger.info(f"Durée totale d'exécution: {elapsed_time:.2f} secondes ({elapsed_time/60:.2f} minutes)")
+            
             mlflow.log_metrics(metrics)
+            
+            # Créer un répertoire temporaire pour les artifacts
+            with tempfile.TemporaryDirectory() as temp_dir:
+                temp_path = Path(temp_dir)
+                
+                # Générer et sauvegarder la matrice de confusion
+                cm_path = temp_path / "confusion_matrix.png"
+                plot_confusion_matrix(y_test, y_test_pred, str(cm_path))
+                mlflow.log_artifact(str(cm_path), "plots")
+                
+                # Générer et sauvegarder la courbe ROC
+                if y_test_proba is not None:
+                    roc_path = temp_path / "roc_curve.png"
+                    plot_roc_curve(y_test, y_test_proba, str(roc_path))
+                    mlflow.log_artifact(str(roc_path), "plots")
+                
+                # Sauvegarder le rapport de classification
+                report_path = temp_path / "classification_report.txt"
+                save_classification_report(y_test, y_test_pred, str(report_path))
+                mlflow.log_artifact(str(report_path), "reports")
             
             # Créer une signature manuelle pour éviter les problèmes de device
             # (au lieu d'utiliser input_example qui cause des conflits CPU/CUDA)
@@ -243,11 +328,13 @@ def main():
             # Log du modèle avec signature manuelle et requirements explicites
             mlflow.pytorch.log_model(
                 model,
-                artifact_path="model",
+                name="model",
                 registered_model_name="SentimentClassifier_BERT",
                 signature=signature,
                 pip_requirements=pip_requirements
             )
+            
+            logger.info("Modèle et artifacts loggés dans MLflow")
         
         logger.info("=== Évaluation BERT terminée ===")
         

@@ -33,7 +33,7 @@ services:
       - "9000:9000"
       - "9001:9001"
     healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost:${MINIO_PORT}/minio/health/live"]
+      test: ["CMD", "curl", "-f", "http://localhost:9000/minio/health/live"]
       interval: 5s
       timeout: 3s
       retries: 20
@@ -77,6 +77,10 @@ services:
       MLFLOW_HOST: ${MLFLOW_HOST}
       MLFLOW_PORT: ${MLFLOW_PORT}
 
+      # MLflow server settings
+      MLFLOW_SERVER_ALLOWED_HOSTS: "mlflow:${MLFLOW_PORT},localhost,127.0.0.1,0.0.0.0"
+      MLFLOW_SERVER_DISABLE_SECURITY_MIDDLEWARE: "true"
+      
     command: >
       /bin/bash -c "
         pip install --no-cache-dir psycopg2-binary boto3 &&
@@ -99,6 +103,73 @@ services:
       interval: 10s
       timeout: 5s
       retries: 30
+
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: sentiment-api
+    depends_on:
+      mlflow:
+        condition: service_healthy
+    environment:
+      # MLflow configuration (utilise les noms de services Docker)
+      MLFLOW_TRACKING_URI: http://mlflow:${MLFLOW_PORT}
+      MLFLOW_EXPERIMENT_NAME: ${MLFLOW_EXPERIMENT_NAME:-air_paradis_sentiment}
+      MLFLOW_S3_ENDPOINT_URL: http://minio:${MINIO_PORT}
+      AWS_ACCESS_KEY_ID: ${MINIO_ROOT_USER}
+      AWS_SECRET_ACCESS_KEY: ${MINIO_ROOT_PASSWORD}
+      AWS_DEFAULT_REGION: ${AWS_DEFAULT_REGION}
+      
+      # Option pour désactiver la vérification MLflow (utile si les artefacts ne sont pas accessibles)
+      MLFLOW_CHECK_DISABLED: ${MLFLOW_CHECK_DISABLED:-false}
+      
+      # API configuration
+      MODEL_TYPE: ${MODEL_TYPE:-advanced}
+      API_PORT: ${API_PORT:-8000}
+      
+      # Azure Application Insights (optionnel)
+      APPLICATIONINSIGHTS_CONNECTION_STRING: ${APPLICATIONINSIGHTS_CONNECTION_STRING:-}
+      
+      # Python
+      PYTHONUNBUFFERED: "1"
+    ports:
+      - "${API_PORT:-8000}:8000"
+    volumes:
+      # Monter les modèles locaux si disponibles
+      - ./models:/app/models:ro
+      - ./data:/app/data:ro
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import requests; requests.get('http://localhost:8000/health')"]
+      interval: 30s
+      timeout: 10s
+      start_period: 40s
+      retries: 3
+
+  frontend:
+    build:
+      context: .
+      dockerfile: Dockerfile.streamlit
+    container_name: sentiment-frontend
+    depends_on:
+      api:
+        condition: service_healthy
+    environment:
+      # URL de l'API (utilise le nom de service Docker)
+      API_URL: http://api:${API_PORT:-8000}
+      STREAMLIT_SERVER_PORT: ${STREAMLIT_PORT:-8501}
+      STREAMLIT_SERVER_ADDRESS: "0.0.0.0"
+    ports:
+      - "${STREAMLIT_PORT:-8501}:8501"
+    volumes:
+      - ./data:/app/data:ro
 
 networks:
   default:

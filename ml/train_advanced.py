@@ -6,7 +6,7 @@ from pathlib import Path
 import pandas as pd
 import numpy as np
 import logging
-import os
+import time
 
 import tensorflow as tf
 from tensorflow import keras
@@ -15,13 +15,17 @@ from tensorflow.keras.preprocessing.text import Tokenizer
 from tensorflow.keras.preprocessing.sequence import pad_sequences
 import mlflow
 import mlflow.keras
+import matplotlib
+matplotlib.use('Agg')  # Backend non-interactif pour éviter les problèmes
+import matplotlib.pyplot as plt
+import seaborn as sns
+from sklearn.metrics import roc_curve, auc, classification_report
 
 # Ajouter le répertoire racine au path
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
 from ml.metrics import compute_metrics, get_confusion_matrix
 from mlflow_config import start_run
-import matplotlib.pyplot as plt
 
 logging.basicConfig(
     level=logging.INFO,
@@ -227,13 +231,14 @@ def evaluate_model(model, X_val, y_val):
     """Évalue le modèle."""
     y_val_proba = model.predict(X_val, verbose=0)
     y_val_pred = (y_val_proba > 0.5).astype(int).flatten()
+    y_val_proba_flat = y_val_proba.flatten()
     
-    metrics = compute_metrics(y_val, y_val_pred, y_val_proba.flatten())
+    metrics = compute_metrics(y_val, y_val_pred, y_val_proba_flat)
     
     # Matrice de confusion
     cm = get_confusion_matrix(y_val, y_val_pred)
     
-    return metrics, cm
+    return metrics, cm, y_val_pred, y_val_proba_flat
 
 
 def plot_training_history(history, output_path: str):
@@ -257,9 +262,61 @@ def plot_training_history(history, output_path: str):
     axes[1].legend()
     
     plt.tight_layout()
-    plt.savefig(output_path)
+    plt.savefig(output_path, dpi=150, bbox_inches='tight')
     plt.close()
     logger.info(f"Graphiques sauvegardés dans {output_path}")
+
+
+def plot_confusion_matrix(y_true, y_pred, output_path: str):
+    """Génère et sauvegarde une matrice de confusion."""
+    cm = get_confusion_matrix(y_true, y_pred)
+    
+    plt.figure(figsize=(8, 6))
+    sns.heatmap(cm, annot=True, fmt='d', cmap='Blues', 
+                xticklabels=['Negative', 'Positive'],
+                yticklabels=['Negative', 'Positive'])
+    plt.title('Matrice de confusion')
+    plt.ylabel('Vraie classe')
+    plt.xlabel('Classe prédite')
+    plt.tight_layout()
+    plt.savefig(output_path, dpi=150, bbox_inches='tight')
+    plt.close()
+    logger.info(f"Matrice de confusion sauvegardée: {output_path}")
+
+
+def plot_roc_curve(y_true, y_proba, output_path: str):
+    """Génère et sauvegarde une courbe ROC."""
+    fpr, tpr, _ = roc_curve(y_true, y_proba)
+    roc_auc = auc(fpr, tpr)
+    
+    plt.figure(figsize=(8, 6))
+    plt.plot(fpr, tpr, color='darkorange', lw=2, 
+             label=f'ROC curve (AUC = {roc_auc:.4f})')
+    plt.plot([0, 1], [0, 1], color='navy', lw=2, linestyle='--', label='Random')
+    plt.xlim([0.0, 1.0])
+    plt.ylim([0.0, 1.05])
+    plt.xlabel('Taux de faux positifs')
+    plt.ylabel('Taux de vrais positifs')
+    plt.title('Courbe ROC')
+    plt.legend(loc="lower right")
+    plt.grid(True, alpha=0.3)
+    plt.tight_layout()
+    plt.savefig(output_path, dpi=150, bbox_inches='tight')
+    plt.close()
+    logger.info(f"Courbe ROC sauvegardée: {output_path}")
+
+
+def save_classification_report(y_true, y_pred, output_path: str):
+    """Sauvegarde le rapport de classification dans un fichier texte."""
+    report = classification_report(y_true, y_pred, 
+                                   target_names=['Negative', 'Positive'])
+    
+    with open(output_path, 'w', encoding='utf-8') as f:
+        f.write("Rapport de classification\n")
+        f.write("=" * 50 + "\n\n")
+        f.write(report)
+    
+    logger.info(f"Rapport de classification sauvegardé: {output_path}")
 
 
 def load_data():
@@ -279,6 +336,8 @@ def main(embedding_type='glove'):
     Args:
         embedding_type: 'glove' ou 'fasttext'
     """
+    start_time = time.time()  # Mesurer le temps de début
+    
     try:
         # Charger les données
         train_df, val_df = load_data()
@@ -313,7 +372,7 @@ def main(embedding_type='glove'):
         model, history = train_model(X_train, X_val, y_train, y_val, embedding_matrix, embedding_type)
         
         # Évaluer
-        metrics, cm = evaluate_model(model, X_val, y_val)
+        metrics, cm, y_val_pred, y_val_proba = evaluate_model(model, X_val, y_val)
         
         logger.info("Métriques de validation:")
         for key, value in metrics.items():
@@ -334,37 +393,78 @@ def main(embedding_type='glove'):
                 'embedding_dim': EMBEDDING_DIM,
             })
             
+            # Calculer et logger la durée d'exécution
+            elapsed_time = time.time() - start_time
+            mlflow.log_metric("training_duration_seconds", elapsed_time)
+            mlflow.log_metric("training_duration_minutes", elapsed_time / 60)
+            logger.info(f"Durée totale d'exécution: {elapsed_time:.2f} secondes ({elapsed_time/60:.2f} minutes)")
+            
             mlflow.log_metrics(metrics)
             
-            mlflow.log_artifact(str(plot_path))
-            
-            # Log du modèle avec gestion d'erreur pour les problèmes de chemin Windows
-            # Essayer d'abord avec input_example, puis fallback sans signature
-            try:
-                # Créer un exemple d'entrée pour la signature du modèle
-                input_example = np.array([X_val[0]], dtype=np.int32)
+            # Créer un répertoire temporaire pour les artifacts
+            import tempfile
+            import joblib
+            with tempfile.TemporaryDirectory() as temp_dir:
+                temp_path = Path(temp_dir)
                 
-                mlflow.keras.log_model(
-                    model,
-                    name="model",
-                    registered_model_name="SentimentClassifier_Advanced",
-                    input_example=input_example
-                )
-            except (FileNotFoundError, OSError) as e:
-                # Fallback: logger sans input_example si problème de chemin Windows
-                logger.warning(f"Impossible de sauvegarder input_example (problème de chemin Windows): {e}")
-                logger.info("Logging du modèle sans signature (le modèle fonctionnera quand même)")
-                mlflow.keras.log_model(
-                    model,
-                    name="model",
-                    registered_model_name="SentimentClassifier_Advanced"
-                )
-        
-        # Sauvegarder le tokenizer
-        tokenizer_path = Path(__file__).parent.parent / "models" / f"tokenizer_{embedding_type}.pkl"
-        import joblib
-        joblib.dump(tokenizer, tokenizer_path)
-        logger.info(f"Tokenizer sauvegardé dans {tokenizer_path}")
+                # Logger l'historique d'entraînement
+                mlflow.log_artifact(str(plot_path), "plots")
+                
+                # Générer et sauvegarder la matrice de confusion
+                cm_path = temp_path / "confusion_matrix.png"
+                plot_confusion_matrix(y_val, y_val_pred, str(cm_path))
+                mlflow.log_artifact(str(cm_path), "plots")
+                
+                # Générer et sauvegarder la courbe ROC
+                if y_val_proba is not None:
+                    roc_path = temp_path / "roc_curve.png"
+                    plot_roc_curve(y_val, y_val_proba, str(roc_path))
+                    mlflow.log_artifact(str(roc_path), "plots")
+                
+                # Sauvegarder le rapport de classification
+                report_path = temp_path / "classification_report.txt"
+                save_classification_report(y_val, y_val_pred, str(report_path))
+                mlflow.log_artifact(str(report_path), "reports")
+                
+                # Sauvegarder le tokenizer temporairement pour le logger dans MLflow
+                temp_tokenizer_path = temp_path / f"tokenizer_{embedding_type}.pkl"
+                joblib.dump(tokenizer, temp_tokenizer_path)
+                
+                # Logger le tokenizer comme artefact dans MLflow
+                mlflow.log_artifact(str(temp_tokenizer_path), artifact_path="tokenizers")
+                logger.info(f"Tokenizer loggé dans MLflow comme artefact: tokenizers/tokenizer_{embedding_type}.pkl")
+                
+                # Copier aussi dans le répertoire local pour usage local
+                local_tokenizer_path = Path(__file__).parent.parent / "models" / f"tokenizer_{embedding_type}.pkl"
+                local_tokenizer_path.parent.mkdir(parents=True, exist_ok=True)
+                import shutil
+                shutil.copy2(temp_tokenizer_path, local_tokenizer_path)
+                logger.info(f"Tokenizer également sauvegardé localement dans {local_tokenizer_path}")
+            
+            # Créer une signature manuelle pour le modèle Keras
+            from mlflow.models import ModelSignature
+            from mlflow.types import Schema, TensorSpec
+            
+            # Le modèle attend des séquences d'entiers de forme (batch_size, MAX_SEQUENCE_LENGTH)
+            input_schema = Schema([
+                TensorSpec(np.dtype('int32'), [-1, MAX_SEQUENCE_LENGTH], "input_sequences")
+            ])
+            # Le modèle retourne des probabilités de forme (batch_size, 1)
+            output_schema = Schema([
+                TensorSpec(np.dtype('float32'), [-1, 1], "predictions")
+            ])
+            signature = ModelSignature(inputs=input_schema, outputs=output_schema)
+            
+            # Log du modèle avec signature manuelle
+            mlflow.keras.log_model(
+                model,
+                name="model",
+                registered_model_name=f"SentimentClassifier_Advanced_{embedding_type}",
+                signature=signature
+            )
+            logger.info("Modèle loggé avec signature dans MLflow")
+            
+            logger.info("Modèle et artifacts loggés dans MLflow")
         
     except Exception as e:
         logger.error(f"Erreur lors de l'entraînement: {e}", exc_info=True)
