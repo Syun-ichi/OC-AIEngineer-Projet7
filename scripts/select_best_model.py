@@ -66,7 +66,11 @@ def select_best_model():
         logger.info(f"Nouvelle version créée: {model_version.version}")
         
         # Transition vers Production
-        client.transition_model_version_stage(
+        client.(
+=======
+        # Définir l'alias "production" pour cette version
+        client.set_registered_model_alias(
+>>>>>>> Incoming (Background Agent changes)
             name=model_name,
             version=model_version.version,
             stage="Production"
