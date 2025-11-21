@@ -78,6 +78,7 @@ bert_output/
 
 # Azure
 .azure/
+.cursor/
 
 # Testing
 .pytest_cache/
@@ -88,3 +89,5 @@ htmlcov/
 tmp/
 temp/
 
+
+plots/

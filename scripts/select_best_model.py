@@ -101,9 +101,27 @@ def copy_model_to_api(model_name: str, model_version: str, model_type: str, run_
             logger.warning(f"Impossible de charger le modèle en mémoire: {load_error}")
             logger.info("Tentative de téléchargement des artefacts...")
             
-            # Méthode 2: Essayer de télécharger depuis l'URI du run directement
+            # Méthode 2: Essayer d'accéder directement aux fichiers locaux si l'URI est un chemin de fichier
             downloaded_path = None
-            if run_id and artifact_uri:
+            if artifact_uri:
+                # Vérifier si l'URI est un chemin de fichier local
+                local_path = None
+                if artifact_uri.startswith("file://"):
+                    local_path = Path(artifact_uri.replace("file://", ""))
+                elif artifact_uri.startswith("/") or (len(artifact_uri) > 2 and artifact_uri[1] == ":"):
+                    # Chemin absolu Windows (C:) ou Unix (/)
+                    local_path = Path(artifact_uri)
+                
+                if local_path and local_path.exists():
+                    model_local_path = local_path / "model"
+                    if model_local_path.exists():
+                        logger.info(f"Accès direct aux fichiers locaux: {model_local_path}")
+                        downloaded_path = str(model_local_path)
+                    else:
+                        logger.warning(f"Le répertoire modèle n'existe pas: {model_local_path}")
+            
+            # Méthode 3: Essayer de télécharger depuis l'URI du run via MLflow
+            if downloaded_path is None and run_id and artifact_uri:
                 try:
                     run_model_uri = f"{artifact_uri}/model"
                     logger.info(f"Tentative de téléchargement depuis l'URI du run: {run_model_uri}")
@@ -117,7 +135,7 @@ def copy_model_to_api(model_name: str, model_version: str, model_type: str, run_
                 except Exception as run_error:
                     logger.warning(f"Impossible de télécharger depuis l'URI du run: {run_error}")
             
-            # Méthode 3: Essayer depuis le Model Registry (peut échouer avec erreur 500)
+            # Méthode 4: Essayer depuis le Model Registry (peut échouer avec erreur 500)
             if downloaded_path is None:
                 try:
                     with tempfile.TemporaryDirectory() as temp_dir:
@@ -129,7 +147,23 @@ def copy_model_to_api(model_name: str, model_version: str, model_type: str, run_
                         logger.info(f"Modèle téléchargé depuis Model Registry dans: {downloaded_path}")
                 except Exception as registry_error:
                     logger.error(f"Impossible de télécharger depuis le Model Registry: {registry_error}")
-                    raise Exception(f"Toutes les méthodes de téléchargement ont échoué. Dernière erreur: {registry_error}")
+                    # Dernière tentative: chercher dans mlruns/ localement
+                    logger.info("Tentative de recherche dans le répertoire mlruns/ local...")
+                    mlruns_dir = Path(__file__).parent.parent / "mlruns"
+                    if mlruns_dir.exists() and run_id:
+                        # Chercher le run dans mlruns/
+                        for exp_dir in mlruns_dir.iterdir():
+                            if exp_dir.is_dir() and exp_dir.name.isdigit():
+                                run_dir = exp_dir / run_id
+                                if run_dir.exists():
+                                    model_dir = run_dir / "artifacts" / "model"
+                                    if model_dir.exists():
+                                        downloaded_path = str(model_dir)
+                                        logger.info(f"Modèle trouvé localement dans: {downloaded_path}")
+                                        break
+                    
+                    if downloaded_path is None:
+                        raise Exception(f"Toutes les méthodes de téléchargement ont échoué. Dernière erreur: {registry_error}")
         
         # Copier le tokenizer si nécessaire (pour les modèles advanced/bert)
         embedding_type = None
@@ -142,70 +176,125 @@ def copy_model_to_api(model_name: str, model_version: str, model_type: str, run_
         if model_type in ["advanced", "bert"] and embedding_type:
             # Chercher le tokenizer dans les artefacts du run
             # Le tokenizer est loggé dans tokenizers/tokenizer_{embedding_type}.pkl
+            tokenizer_found = False
             if run_id:
-                try:
-                    # Essayer d'abord le chemin standard où on log le tokenizer
-                    tokenizer_artifact_path = f"tokenizers/tokenizer_{embedding_type}.pkl"
-                    tokenizer_uri = f"runs:/{run_id}/{tokenizer_artifact_path}"
+                # Méthode 1: Essayer d'accéder directement aux fichiers locaux
+                if artifact_uri:
+                    local_path = None
+                    if artifact_uri.startswith("file://"):
+                        local_path = Path(artifact_uri.replace("file://", ""))
+                    elif artifact_uri.startswith("/") or (len(artifact_uri) > 2 and artifact_uri[1] == ":"):
+                        local_path = Path(artifact_uri)
                     
-                    try:
-                        with tempfile.TemporaryDirectory() as temp_dir:
-                            temp_path = Path(temp_dir)
-                            tokenizer_path = mlflow.artifacts.download_artifacts(
-                                artifact_uri=tokenizer_uri,
-                                dst_path=str(temp_path)
-                            )
+                    if local_path and local_path.exists():
+                        tokenizer_local_path = local_path / "tokenizers" / f"tokenizer_{embedding_type}.pkl"
+                        if tokenizer_local_path.exists():
                             target_tokenizer = api_model_dir / f"tokenizer_{embedding_type}.pkl"
-                            # Si le chemin téléchargé est un répertoire, chercher le fichier dedans
-                            if Path(tokenizer_path).is_dir():
-                                tokenizer_file = Path(tokenizer_path) / f"tokenizer_{embedding_type}.pkl"
-                                if tokenizer_file.exists():
-                                    shutil.copy2(tokenizer_file, target_tokenizer)
-                                else:
-                                    # Chercher récursivement
-                                    tokenizer_files = list(Path(tokenizer_path).rglob("tokenizer_*.pkl"))
-                                    if tokenizer_files:
-                                        shutil.copy2(tokenizer_files[0], target_tokenizer)
-                                    else:
-                                        raise FileNotFoundError("Fichier tokenizer non trouvé dans le répertoire téléchargé")
-                            else:
-                                shutil.copy2(tokenizer_path, target_tokenizer)
-                            logger.info(f"Tokenizer téléchargé depuis MLflow et copié vers: {target_tokenizer}")
+                            shutil.copy2(tokenizer_local_path, target_tokenizer)
+                            logger.info(f"Tokenizer copié depuis le chemin local: {tokenizer_local_path}")
                             tokenizer_found = True
-                    except Exception as direct_error:
-                        logger.warning(f"Impossible de télécharger le tokenizer depuis {tokenizer_uri}: {direct_error}")
-                        logger.info("Recherche du tokenizer dans tous les artefacts du run...")
-                        
-                        # Fallback: chercher dans tous les artefacts
-                        run_artifacts = mlflow.artifacts.list_artifacts(run_id=run_id)
-                        tokenizer_found = False
-                        for artifact in run_artifacts:
-                            # Chercher dans le chemin de l'artefact
-                            if f'tokenizer_{embedding_type}.pkl' in artifact.path or \
-                               (artifact.path.endswith('.pkl') and 'tokenizer' in artifact.path.lower()):
-                                try:
-                                    artifact_uri = f"runs:/{run_id}/{artifact.path}"
-                                    with tempfile.TemporaryDirectory() as temp_dir:
-                                        temp_path = Path(temp_dir)
-                                        downloaded_path = mlflow.artifacts.download_artifacts(
-                                            artifact_uri=artifact_uri,
-                                            dst_path=str(temp_path)
-                                        )
-                                        # Trouver le fichier .pkl dans le répertoire téléchargé
-                                        tokenizer_files = list(Path(downloaded_path).rglob("*.pkl"))
+                        else:
+                            # Chercher récursivement dans le répertoire des artefacts
+                            tokenizer_files = list(local_path.rglob(f"tokenizer_{embedding_type}.pkl"))
+                            if not tokenizer_files:
+                                tokenizer_files = list(local_path.rglob("tokenizer*.pkl"))
+                            if tokenizer_files:
+                                target_tokenizer = api_model_dir / f"tokenizer_{embedding_type}.pkl"
+                                shutil.copy2(tokenizer_files[0], target_tokenizer)
+                                logger.info(f"Tokenizer trouvé et copié depuis: {tokenizer_files[0]}")
+                                tokenizer_found = True
+                
+                # Méthode 2: Chercher dans mlruns/ localement
+                if not tokenizer_found:
+                    mlruns_dir = Path(__file__).parent.parent / "mlruns"
+                    if mlruns_dir.exists():
+                        for exp_dir in mlruns_dir.iterdir():
+                            if exp_dir.is_dir() and exp_dir.name.isdigit():
+                                run_dir = exp_dir / run_id
+                                if run_dir.exists():
+                                    tokenizer_path = run_dir / "artifacts" / "tokenizers" / f"tokenizer_{embedding_type}.pkl"
+                                    if tokenizer_path.exists():
+                                        target_tokenizer = api_model_dir / f"tokenizer_{embedding_type}.pkl"
+                                        shutil.copy2(tokenizer_path, target_tokenizer)
+                                        logger.info(f"Tokenizer trouvé localement dans: {tokenizer_path}")
+                                        tokenizer_found = True
+                                        break
+                                    else:
+                                        # Chercher récursivement
+                                        tokenizer_files = list(run_dir.rglob(f"tokenizer_{embedding_type}.pkl"))
+                                        if not tokenizer_files:
+                                            tokenizer_files = list(run_dir.rglob("tokenizer*.pkl"))
                                         if tokenizer_files:
                                             target_tokenizer = api_model_dir / f"tokenizer_{embedding_type}.pkl"
                                             shutil.copy2(tokenizer_files[0], target_tokenizer)
-                                            logger.info(f"Tokenizer trouvé dans {artifact.path} et copié vers: {target_tokenizer}")
+                                            logger.info(f"Tokenizer trouvé localement dans: {tokenizer_files[0]}")
                                             tokenizer_found = True
                                             break
-                                except Exception as e:
-                                    logger.warning(f"Impossible de télécharger le tokenizer depuis {artifact.path}: {e}")
+                
+                # Méthode 3: Essayer via MLflow API
+                if not tokenizer_found:
+                    try:
+                        # Essayer d'abord le chemin standard où on log le tokenizer
+                        tokenizer_artifact_path = f"tokenizers/tokenizer_{embedding_type}.pkl"
+                        tokenizer_uri = f"runs:/{run_id}/{tokenizer_artifact_path}"
                         
-                        if not tokenizer_found:
-                            logger.warning(f"Tokenizer {embedding_type} non trouvé dans les artefacts MLflow")
-                except Exception as e:
-                    logger.warning(f"Impossible de lister les artefacts du run: {e}")
+                        try:
+                            with tempfile.TemporaryDirectory() as temp_dir:
+                                temp_path = Path(temp_dir)
+                                tokenizer_path = mlflow.artifacts.download_artifacts(
+                                    artifact_uri=tokenizer_uri,
+                                    dst_path=str(temp_path)
+                                )
+                                target_tokenizer = api_model_dir / f"tokenizer_{embedding_type}.pkl"
+                                # Si le chemin téléchargé est un répertoire, chercher le fichier dedans
+                                if Path(tokenizer_path).is_dir():
+                                    tokenizer_file = Path(tokenizer_path) / f"tokenizer_{embedding_type}.pkl"
+                                    if tokenizer_file.exists():
+                                        shutil.copy2(tokenizer_file, target_tokenizer)
+                                    else:
+                                        # Chercher récursivement
+                                        tokenizer_files = list(Path(tokenizer_path).rglob("tokenizer_*.pkl"))
+                                        if tokenizer_files:
+                                            shutil.copy2(tokenizer_files[0], target_tokenizer)
+                                        else:
+                                            raise FileNotFoundError("Fichier tokenizer non trouvé dans le répertoire téléchargé")
+                                else:
+                                    shutil.copy2(tokenizer_path, target_tokenizer)
+                                logger.info(f"Tokenizer téléchargé depuis MLflow et copié vers: {target_tokenizer}")
+                                tokenizer_found = True
+                        except Exception as direct_error:
+                            logger.warning(f"Impossible de télécharger le tokenizer depuis {tokenizer_uri}: {direct_error}")
+                            logger.info("Recherche du tokenizer dans tous les artefacts du run...")
+                            
+                            # Fallback: chercher dans tous les artefacts
+                            try:
+                                run_artifacts = mlflow.artifacts.list_artifacts(run_id=run_id)
+                                for artifact in run_artifacts:
+                                    # Chercher dans le chemin de l'artefact
+                                    if f'tokenizer_{embedding_type}.pkl' in artifact.path or \
+                                       (artifact.path.endswith('.pkl') and 'tokenizer' in artifact.path.lower()):
+                                        try:
+                                            artifact_uri = f"runs:/{run_id}/{artifact.path}"
+                                            with tempfile.TemporaryDirectory() as temp_dir:
+                                                temp_path = Path(temp_dir)
+                                                downloaded_path = mlflow.artifacts.download_artifacts(
+                                                    artifact_uri=artifact_uri,
+                                                    dst_path=str(temp_path)
+                                                )
+                                                # Trouver le fichier .pkl dans le répertoire téléchargé
+                                                tokenizer_files = list(Path(downloaded_path).rglob("*.pkl"))
+                                                if tokenizer_files:
+                                                    target_tokenizer = api_model_dir / f"tokenizer_{embedding_type}.pkl"
+                                                    shutil.copy2(tokenizer_files[0], target_tokenizer)
+                                                    logger.info(f"Tokenizer trouvé dans {artifact.path} et copié vers: {target_tokenizer}")
+                                                    tokenizer_found = True
+                                                    break
+                                        except Exception as e:
+                                            logger.warning(f"Impossible de télécharger le tokenizer depuis {artifact.path}: {e}")
+                            except Exception as e:
+                                logger.warning(f"Impossible de lister les artefacts du run: {e}")
+                    except Exception as e:
+                        logger.warning(f"Erreur lors de la recherche du tokenizer via MLflow: {e}")
             
             # Chercher aussi dans le répertoire models/ à la racine
             root_models_dir = Path(__file__).parent.parent / "models"
@@ -324,8 +413,13 @@ def select_best_model():
         model_name = "SentimentClassifier_Simple"
     elif 'bert' in run_name.lower():
         model_name = "SentimentClassifier_BERT"
-    else:
-        model_name = "SentimentClassifier_Advanced"  # Par défaut
+    elif 'advanced' in run_name.lower():
+        if 'glove' in run_name.lower():
+            model_name = "SentimentClassifier_Advanced_glove"
+        elif 'fasttext' in run_name.lower():
+            model_name = "SentimentClassifier_Advanced_fasttext"
+        else:
+            model_name = "SentimentClassifier_Advanced"  # Par défaut
     
     model_type = determine_model_type(model_name, run_tags)
     logger.info(f"Type de modèle détecté: {model_type}, Nom: {model_name}")
