@@ -69,6 +69,10 @@ embeddings/
 glove/
 fasttext/
 
+# BERT Output (checkpoints)
+bert_output/
+*.zip
+
 # Docker
 .dockerignore
 
