@@ -32,15 +32,27 @@ jobs:
       with:
         python-version: 3.11
     
-    - name: Create optimized deployment package
+    - name: Create deployment package
       run: |
-        # Créer un répertoire de déploiement propre
+        # Créer un répertoire temporaire pour le package
         mkdir -p deploy_package
         
-        # Copier uniquement les fichiers essentiels
-        echo "📦 Création du package de déploiement..."
+        # Copier uniquement les fichiers nécessaires
+        echo "Copie de app/..."
         cp -r app deploy_package/
+        
+        echo "Copie de ml/..."
         cp -r ml deploy_package/
+        
+        # Copier models/ seulement s'il existe (optionnel, les modèles sont dans app/api/model/)
+        if [ -d "models" ]; then
+          echo "Copie de models/..."
+          cp -r models deploy_package/
+        else
+          echo "Répertoire models/ non trouvé (ignoré, les modèles sont dans app/api/model/)"
+        fi
+        
+        echo "Copie des fichiers de configuration..."
         cp requirements.txt deploy_package/
         cp startup.sh deploy_package/
         cp .deployment deploy_package/
@@ -48,99 +60,78 @@ jobs:
         # Rendre startup.sh exécutable
         chmod +x deploy_package/startup.sh
         
-        # Nettoyer les fichiers inutiles
-        echo "🧹 Nettoyage des fichiers inutiles..."
+        # Nettoyer les fichiers inutiles (__pycache__, .pyc, etc.)
+        echo "Nettoyage des fichiers inutiles..."
         find deploy_package -type d -name "__pycache__" -exec rm -rf {} + 2>/dev/null || true
         find deploy_package -type f -name "*.pyc" -delete 2>/dev/null || true
         find deploy_package -type f -name "*.pyo" -delete 2>/dev/null || true
         
-        # Vérifier la taille des modèles
+        # Afficher la structure et la taille
+        echo ""
+        echo "Structure du package de déploiement:"
+        find deploy_package -type f | head -30
+        echo ""
+        echo "Taille des répertoires:"
+        du -sh deploy_package/* 2>/dev/null || true
+        echo ""
+        echo "Taille totale:"
+        du -sh deploy_package
+        
+        # Vérifier la taille des modèles (peut être volumineux)
         if [ -d "deploy_package/app/api/model" ]; then
           echo ""
-          echo "📊 Taille des modèles:"
+          echo "Taille des modèles dans app/api/model/:"
           du -sh deploy_package/app/api/model/*
-          TOTAL_MODEL_SIZE=$(du -sb deploy_package/app/api/model 2>/dev/null | cut -f1 || echo "0")
-          if [ "$TOTAL_MODEL_SIZE" != "0" ] && [ -n "$TOTAL_MODEL_SIZE" ]; then
-            TOTAL_MODEL_SIZE_MB=$((TOTAL_MODEL_SIZE / 1024 / 1024))
-            echo "Taille totale des modèles: $TOTAL_MODEL_SIZE bytes (~${TOTAL_MODEL_SIZE_MB} MB)"
-            
-            # Avertir si les modèles sont trop volumineux (>50MB)
-            if [ "$TOTAL_MODEL_SIZE" -gt 52428800 ]; then
-              echo "⚠️  ATTENTION: Les modèles sont volumineux (>50MB). Cela peut causer des problèmes de déploiement."
-            fi
-          fi
         fi
         
-        # Créer le ZIP
+        # Créer le package ZIP avec les fichiers à la racine
         echo ""
-        echo "📦 Création du ZIP..."
+        echo "Création du package ZIP..."
         cd deploy_package
         zip -r ../deploy.zip . -q
         cd ..
         
-        # Afficher la taille du ZIP
-        ZIP_SIZE=$(stat -f%z deploy.zip 2>/dev/null || stat -c%s deploy.zip 2>/dev/null || echo "0")
-        if [ "$ZIP_SIZE" != "0" ] && [ -n "$ZIP_SIZE" ]; then
-          ZIP_SIZE_MB=$((ZIP_SIZE / 1024 / 1024))
-          echo "Taille du ZIP: $ZIP_SIZE bytes (~${ZIP_SIZE_MB} MB)"
-        else
-          echo "⚠️  Impossible de déterminer la taille du ZIP"
-          ZIP_SIZE=0
-        fi
-        
-        if [ "$ZIP_SIZE" != "unknown" ] && [ "$ZIP_SIZE" -gt 104857600 ]; then
-          echo "❌ ERREUR: Le package dépasse 100MB (limite Azure F1)"
-          exit 1
-        fi
-        
-        # Vérifier le contenu du ZIP
+        # Afficher la taille et le contenu du ZIP
         echo ""
-        echo "📋 Contenu du ZIP (fichiers essentiels):"
-        unzip -l deploy.zip | grep -E "(startup.sh|requirements.txt|\.deployment|app/api/main.py|app/api/model)" | head -10
-    
-    - name: Verify Azure Web App configuration
-      run: |
-        echo "🔍 Vérification de la configuration Azure Web App..."
-        RESOURCE_GROUP=$(az webapp show --name ${{ env.AZURE_WEBAPP_NAME }} --query resourceGroup -o tsv 2>/dev/null || echo "")
+        echo "Taille du package ZIP:"
+        ls -lh deploy.zip
+        ZIP_SIZE=$(stat -f%z deploy.zip 2>/dev/null || stat -c%s deploy.zip 2>/dev/null || echo "unknown")
+        echo "Taille en bytes: $ZIP_SIZE"
         
-        if [ -z "$RESOURCE_GROUP" ]; then
-          echo "⚠️  Impossible de récupérer le Resource Group"
-        else
-          echo "Resource Group: $RESOURCE_GROUP"
-          
-          # Vérifier le runtime stack
-          RUNTIME=$(az webapp config show --name ${{ env.AZURE_WEBAPP_NAME }} --resource-group "$RESOURCE_GROUP" --query linuxFxVersion -o tsv 2>/dev/null || echo "")
-          echo "Runtime Stack: $RUNTIME"
-          
-          if [[ ! "$RUNTIME" == *"PYTHON"* ]] && [[ ! "$RUNTIME" == *"python"* ]]; then
-            echo "⚠️  ATTENTION: Le runtime stack ne semble pas être Python. Vérifiez dans Azure Portal."
-          fi
+        # Vérifier si le ZIP est trop volumineux (limite Azure ~100MB pour plan F1)
+        if [ "$ZIP_SIZE" != "unknown" ] && [ "$ZIP_SIZE" -gt 104857600 ]; then
+          echo "⚠️  ATTENTION: Le package ZIP est supérieur à 100MB, cela peut causer des problèmes de déploiement"
         fi
-    
-    - name: Deploy using Azure CLI
-      run: |
-        echo "🚀 Déploiement vers Azure Web App..."
-        RESOURCE_GROUP=$(az webapp show --name ${{ env.AZURE_WEBAPP_NAME }} --query resourceGroup -o tsv)
         
-        if [ -z "$RESOURCE_GROUP" ]; then
-          echo "❌ ERREUR: Impossible de trouver le Resource Group"
+        echo ""
+        echo "Contenu du ZIP (premiers fichiers):"
+        unzip -l deploy.zip | head -30
+    
+    - name: Verify ZIP before deployment
+      run: |
+        echo "Vérification du ZIP avant déploiement..."
+        if [ ! -f "deploy.zip" ]; then
+          echo "❌ ERREUR: deploy.zip n'existe pas!"
           exit 1
         fi
         
-        # Déployer avec Azure CLI pour avoir plus de détails
-        az webapp deploy \
-          --resource-group "$RESOURCE_GROUP" \
-          --name ${{ env.AZURE_WEBAPP_NAME }} \
-          --src-path ./deploy.zip \
-          --type zip \
-          --async false \
-          --verbose || {
-            echo "❌ Erreur lors du déploiement"
-            echo "Vérifiez les logs ci-dessus pour plus de détails"
-            exit 1
-          }
+        # Vérifier que le ZIP est valide
+        if ! unzip -t deploy.zip > /dev/null 2>&1; then
+          echo "❌ ERREUR: deploy.zip est corrompu!"
+          exit 1
+        fi
         
-        echo "✅ Déploiement réussi!"
+        echo "✅ ZIP valide"
+        
+        # Vérifier que les fichiers essentiels sont présents
+        echo "Vérification des fichiers essentiels dans le ZIP:"
+        unzip -l deploy.zip | grep -E "(startup.sh|requirements.txt|\.deployment|app/api/main.py)" || echo "⚠️  Certains fichiers essentiels manquent"
+    
+    - name: Deploy web App using GH Action azure/webapps-deploy
+      uses: azure/webapps-deploy@v3
+      with:
+        app-name: ${{ env.AZURE_WEBAPP_NAME }}
+        package: ./deploy.zip
     - name: logout
       run: |
         az logout

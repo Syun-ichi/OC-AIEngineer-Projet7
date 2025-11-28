@@ -99,36 +99,10 @@ Si vous obtenez une erreur **"Bad Request (CODE: 400)"** lors du déploiement, v
 
 ### 4. Configuration Azure incorrecte
 
-**Vérifications dans Azure Portal** :
-
-1. **Runtime Stack** :
-   - Allez dans **Configuration > General settings**
-   - Vérifiez que **Stack** = **Python**
-   - Vérifiez que **Major version** = **3.11** ou **3.12**
-   - Si ce n'est pas le cas, modifiez et **sauvegardez**
-
-2. **Startup Command** :
-   - Dans **Configuration > General settings**
-   - Vérifiez que **Startup Command** est défini : `bash startup.sh`
-   - Ou directement : `uvicorn app.api.main:app --host 0.0.0.0 --port $PORT --workers 1`
-   - **Important** : Sauvegardez après modification
-
-3. **Type de déploiement** :
-   - Allez dans **Deployment Center**
-   - Vérifiez que le type est **Code** (pas Container)
-
-4. **Variables d'environnement** :
-   - Dans **Configuration > Application settings**
-   - Vérifiez que ces variables existent :
-     - `MODEL_TYPE=advanced`
-     - `PYTHONUNBUFFERED=1`
-   - **Important** : Sauvegardez après modification
-
-5. **Vérifier via Azure CLI** (depuis votre machine locale) :
-   ```bash
-   az webapp config show --name air-paradis-sentiment --resource-group <votre-rg> --query linuxFxVersion
-   ```
-   Doit retourner quelque chose comme `PYTHON|3.11` ou `PYTHON|3.12`
+**Vérifications** :
+- Runtime stack doit être **Python 3.11**
+- Type de déploiement doit être **Code** (pas Container)
+- Startup Command doit être défini : `bash startup.sh`
 
 ## Problèmes Courants
 
