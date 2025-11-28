@@ -61,7 +61,7 @@ jobs:
           file: ./coverage.xml
           fail_ci_if_error: false
 
-  build:
+  deploy:
     needs: [lint, test]
     runs-on: ubuntu-latest
     if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master')
@@ -69,32 +69,47 @@ jobs:
     steps:
       - uses: actions/checkout@v3
       
-      - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@v2
-      
-      - name: Log in to Azure Container Registry
-        uses: docker/login-action@v2
+      - name: Set up Python
+        uses: actions/setup-python@v4
         with:
-          login-server: ${{ secrets.AZURE_CONTAINER_REGISTRY }}
-          username: ${{ secrets.AZURE_CLIENT_ID }}
-          password: ${{ secrets.AZURE_CLIENT_SECRET }}
+          python-version: ${{ env.PYTHON_VERSION }}
       
-      - name: Build and push Docker image
-        uses: docker/build-push-action@v4
-        with:
-          context: .
-          push: true
-          tags: ${{ secrets.AZURE_CONTAINER_REGISTRY }}/${{ env.AZURE_WEBAPP_NAME }}:latest
-          cache-from: type=registry,ref=${{ secrets.AZURE_CONTAINER_REGISTRY }}/${{ env.AZURE_WEBAPP_NAME }}:buildcache
-          cache-to: type=registry,ref=${{ secrets.AZURE_CONTAINER_REGISTRY }}/${{ env.AZURE_WEBAPP_NAME }}:buildcache,mode=max
-
-  deploy:
-    needs: build
-    runs-on: ubuntu-latest
-    if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master')
-    
-    steps:
-      - uses: actions/checkout@v3
+      - name: Create deployment package
+        run: |
+          # Installer zip si nécessaire
+          sudo apt-get update && sudo apt-get install -y zip || true
+          
+          # Créer un package zip avec tous les fichiers nécessaires pour l'API
+          # Inclure: app/, ml/preprocess.py, ml/__init__.py, models/, requirements.txt, startup.sh, .deployment
+          # Exclure: fichiers de développement, tests, docs, scripts d'entraînement
+          zip -r deploy.zip . \
+            -x "*.git*" \
+            -x "*__pycache__*" \
+            -x "*.pyc" \
+            -x "*.pytest_cache*" \
+            -x "*.venv*" \
+            -x "*venv*" \
+            -x "*.env*" \
+            -x "*tests*" \
+            -x "*docs*" \
+            -x "*scripts*" \
+            -x "*ml/train_*.py" \
+            -x "*ml/eval_*.py" \
+            -x "*ml/data.py" \
+            -x "*ml/metrics.py" \
+            -x "*Dockerfile*" \
+            -x "*docker-compose.yml" \
+            -x "*.md" \
+            -x "*.ipynb" \
+            -x "*bert_*" \
+            -x "*plots*" \
+            -x "*training.*.csv" \
+            -x "*archive*" \
+            -x "*embeddings*" \
+            -x "*data/processed*"
+          
+          # Afficher la taille du package
+          ls -lh deploy.zip
       
       - name: Azure Login
         uses: azure/login@v1
@@ -105,7 +120,7 @@ jobs:
         uses: azure/webapps-deploy@v2
         with:
           app-name: ${{ env.AZURE_WEBAPP_NAME }}
-          images: ${{ secrets.AZURE_CONTAINER_REGISTRY }}/${{ env.AZURE_WEBAPP_NAME }}:latest
+          package: ./deploy.zip
       
       - name: Smoke test
         run: |

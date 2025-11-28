@@ -20,24 +20,24 @@ try:
     from opencensus.ext.azure.trace_exporter import AzureExporter
     from opencensus.trace.tracer import Tracer
     from opencensus.trace.samplers import ProbabilitySampler
-    
+
     APP_INSIGHTS_CONNECTION_STRING = os.getenv("APPLICATIONINSIGHTS_CONNECTION_STRING", "").strip()
     HAS_APP_INSIGHTS = bool(APP_INSIGHTS_CONNECTION_STRING)
-    
+
     if HAS_APP_INSIGHTS:
         try:
             # Essayer d'initialiser les intégrations (peuvent échouer si les modules ne sont pas disponibles)
             try:
                 config_integration.trace_integrations(['logging', 'requests'])
-            except Exception as e:
+            except Exception:
                 # Les intégrations logging/requests peuvent ne pas être disponibles
                 # Ce n'est pas critique, on continue sans elles
                 pass
-            
+
             # Logger
             logger = logging.getLogger(__name__)
             logger.addHandler(AzureLogHandler(connection_string=APP_INSIGHTS_CONNECTION_STRING))
-            
+
             # Tracer
             exporter = AzureExporter(connection_string=APP_INSIGHTS_CONNECTION_STRING)
             tracer = Tracer(exporter=exporter, sampler=ProbabilitySampler(1.0))
@@ -63,7 +63,7 @@ model_loader = None
 async def lifespan(app: FastAPI):
     """Gestion du cycle de vie de l'application."""
     global model_loader
-    
+
     # Startup
     try:
         logger.info("Chargement du modèle...")
@@ -75,9 +75,9 @@ async def lifespan(app: FastAPI):
         logger.error(f"Erreur lors du chargement du modèle: {e}", exc_info=True)
         logger.warning("L'API démarre sans modèle. Les endpoints /predict retourneront une erreur 503.")
         model_loader = None
-    
+
     yield
-    
+
     # Shutdown
     logger.info("Arrêt de l'API...")
 
@@ -120,15 +120,13 @@ async def health():
 async def predict(tweet: TweetInput):
     """
     Prédit le sentiment d'un tweet.
-    
+
     Args:
         tweet: TweetInput avec le texte
-    
+
     Returns:
         PredictionOutput avec le sentiment et la probabilité
     """
-    global model_loader
-    
     if model_loader is None:
         logger.warning("Tentative de prédiction alors que le modèle n'est pas chargé")
         raise HTTPException(
@@ -184,7 +182,7 @@ async def feedback(feedback_data: FeedbackInput):
             # Envoyer une trace custom à Application Insights
             if tracer:
                 with tracer.span(name="feedback_incorrect"):
-                    # Les données seront automatiquement envoyées à App Insights
+                    # Données envoyées automatiquement à App Insights
                     pass
     
     return {"message": "Feedback enregistré", "status": "success"}
