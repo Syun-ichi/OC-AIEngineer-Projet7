@@ -67,12 +67,20 @@ jobs:
           tenant-id: ${{ secrets.AZUREAPPSERVICE_TENANTID_38001243BFEC4968B5538AADF2FA444B }}
           subscription-id: ${{ secrets.AZUREAPPSERVICE_SUBSCRIPTIONID_36797F1479E34950A753CA4092C04EA5 }}
 
-      - name: Stop any running deployments
+      - name: Stop any running deployments and configure settings
         uses: azure/CLI@v1
         with:
           inlineScript: |
             echo "Checking for running deployments..."
-            RESOURCE_GROUP=$(az webapp show --name air-paradis-sentiment --query resourceGroup -o tsv)
+            # Trouver le resource group en listant les webapps
+            RESOURCE_GROUP=$(az webapp list --query "[?name=='air-paradis-sentiment'].resourceGroup" -o tsv | head -n 1)
+            
+            if [ -z "$RESOURCE_GROUP" ]; then
+              echo "Warning: Could not find resource group for air-paradis-sentiment"
+              echo "Skipping deployment stop and settings configuration"
+              exit 0
+            fi
+            
             echo "Resource Group: $RESOURCE_GROUP"
             
             # Arrêter les déploiements en cours
