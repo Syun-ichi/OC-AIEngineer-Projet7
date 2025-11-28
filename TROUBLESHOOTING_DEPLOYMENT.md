@@ -67,6 +67,43 @@ Vérifiez que ces secrets sont bien configurés dans GitHub (Settings > Secrets 
    - "Create deployment package" - Vérifiez que le ZIP est créé
    - "Deploy web App" - Vérifiez qu'il n'y a pas d'erreur
 
+## Erreur 400 (Bad Request) lors du Déploiement
+
+Si vous obtenez une erreur **"Bad Request (CODE: 400)"** lors du déploiement, voici les causes possibles :
+
+### 1. Package ZIP trop volumineux
+
+**Symptôme** : Erreur 400 lors du déploiement avec OneDeploy
+
+**Solution** :
+- Vérifiez la taille du package dans les logs GitHub Actions
+- La limite pour le plan F1 est d'environ 100MB
+- Si les modèles sont trop volumineux :
+  - Utilisez Azure Blob Storage pour stocker les modèles
+  - Téléchargez les modèles depuis MLflow au démarrage
+  - Excluez les modèles du package et téléchargez-les après le déploiement
+
+### 2. Format du ZIP incorrect
+
+**Solution** :
+- Le ZIP doit contenir les fichiers à la racine (pas dans un sous-dossier)
+- Vérifiez que `startup.sh`, `requirements.txt`, et `.deployment` sont à la racine du ZIP
+- Utilisez `unzip -l deploy.zip` pour vérifier la structure
+
+### 3. Quotas de stockage insuffisants
+
+**Solution** :
+- Vérifiez les quotas dans Azure Portal > App Service > Configuration > General settings
+- Le plan F1 a des limites de stockage (1GB)
+- Passez à un plan supérieur si nécessaire
+
+### 4. Configuration Azure incorrecte
+
+**Vérifications** :
+- Runtime stack doit être **Python 3.11**
+- Type de déploiement doit être **Code** (pas Container)
+- Startup Command doit être défini : `bash startup.sh`
+
 ## Problèmes Courants
 
 ### Erreur : "Module not found"
