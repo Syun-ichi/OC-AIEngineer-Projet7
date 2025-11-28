@@ -67,6 +67,27 @@ jobs:
           tenant-id: ${{ secrets.AZUREAPPSERVICE_TENANTID_38001243BFEC4968B5538AADF2FA444B }}
           subscription-id: ${{ secrets.AZUREAPPSERVICE_SUBSCRIPTIONID_36797F1479E34950A753CA4092C04EA5 }}
 
+      - name: Stop any running deployments
+        uses: azure/CLI@v1
+        with:
+          inlineScript: |
+            echo "Checking for running deployments..."
+            RESOURCE_GROUP=$(az webapp show --name air-paradis-sentiment --query resourceGroup -o tsv)
+            echo "Resource Group: $RESOURCE_GROUP"
+            
+            # Arrêter les déploiements en cours
+            az webapp deployment stop --name air-paradis-sentiment --resource-group $RESOURCE_GROUP || echo "No deployment to stop"
+            
+            # Attendre un peu pour que les opérations se terminent
+            sleep 15
+            
+            # Configurer WEBSITE_RUN_FROM_PACKAGE pour éviter les conflits
+            az webapp config appsettings set \
+              --name air-paradis-sentiment \
+              --resource-group $RESOURCE_GROUP \
+              --settings WEBSITE_RUN_FROM_PACKAGE=1 \
+              SCM_DO_BUILD_DURING_DEPLOYMENT=false || echo "Settings update failed"
+
       - name: 'Deploy to Azure Web App'
         uses: azure/webapps-deploy@v3
         id: deploy-to-webapp
