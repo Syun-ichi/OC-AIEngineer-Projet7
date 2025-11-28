@@ -72,5 +72,3 @@ jobs:
         id: deploy-to-webapp
         with:
           app-name: 'air-paradis-sentiment'
-          slot-name: 'Production'
-          
