@@ -31,15 +31,33 @@ jobs:
       uses: actions/setup-python@v4
       with:
         python-version: 3.11
-    - name: Install dependencies
+    
+    - name: Create deployment package
       run: |
-        python -m pip install --upgrade pip
-        pip install -r requirements.txt
+        # Créer un répertoire temporaire pour le package
+        mkdir -p deploy_package
+        
+        # Copier uniquement les fichiers nécessaires
+        cp -r app deploy_package/
+        cp -r ml deploy_package/
+        cp -r models deploy_package/
+        cp requirements.txt deploy_package/
+        cp startup.sh deploy_package/
+        cp .deployment deploy_package/
+        
+        # Rendre startup.sh exécutable
+        chmod +x deploy_package/startup.sh
+        
+        # Créer le package ZIP
+        cd deploy_package
+        zip -r ../deploy.zip .
+        cd ..
+    
     - name: Deploy web App using GH Action azure/webapps-deploy
       uses: azure/webapps-deploy@v3
       with:
         app-name: ${{ env.AZURE_WEBAPP_NAME }}
-        package: ${{ env.AZURE_WEBAPP_PACKAGE_PATH }}
+        package: ./deploy.zip
     - name: logout
       run: |
         az logout
