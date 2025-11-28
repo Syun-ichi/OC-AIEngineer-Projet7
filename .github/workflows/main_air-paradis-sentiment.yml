@@ -63,44 +63,14 @@ jobs:
       - name: Login to Azure
         uses: azure/login@v2
         with:
-          client-id: ${{ secrets.AZUREAPPSERVICE_CLIENTID_5E59368F7BA04CFCA272D91FB2DFE16B }}
-          tenant-id: ${{ secrets.AZUREAPPSERVICE_TENANTID_38001243BFEC4968B5538AADF2FA444B }}
-          subscription-id: ${{ secrets.AZUREAPPSERVICE_SUBSCRIPTIONID_36797F1479E34950A753CA4092C04EA5 }}
-
-      - name: Stop any running deployments and configure settings
-        uses: azure/CLI@v1
-        with:
-          inlineScript: |
-            echo "Checking for running deployments..."
-            # Trouver le resource group en listant les webapps
-            RESOURCE_GROUP=$(az webapp list --query "[?name=='air-paradis-sentiment'].resourceGroup" -o tsv | head -n 1)
-            
-            if [ -z "$RESOURCE_GROUP" ]; then
-              echo "Warning: Could not find resource group for air-paradis-sentiment"
-              echo "Skipping deployment stop and settings configuration"
-              exit 0
-            fi
-            
-            echo "Resource Group: $RESOURCE_GROUP"
-            
-            # Arrêter les déploiements en cours
-            az webapp deployment stop --name air-paradis-sentiment --resource-group $RESOURCE_GROUP || echo "No deployment to stop"
-            
-            # Attendre un peu pour que les opérations se terminent
-            sleep 15
-            
-            # Configurer WEBSITE_RUN_FROM_PACKAGE pour éviter les conflits
-            az webapp config appsettings set \
-              --name air-paradis-sentiment \
-              --resource-group $RESOURCE_GROUP \
-              --settings WEBSITE_RUN_FROM_PACKAGE=1 \
-              SCM_DO_BUILD_DURING_DEPLOYMENT=false || echo "Settings update failed"
+          client-id: ${{ secrets.AZUREAPPSERVICE_CLIENTID_6FF0F8CDDD2B422983297E99E4F04A1B }}
+          tenant-id: ${{ secrets.AZUREAPPSERVICE_TENANTID_E66696BCFDBD4BBC86D5B70C08C79247 }}
+          subscription-id: ${{ secrets.AZUREAPPSERVICE_SUBSCRIPTIONID_1DADCE4D0724407BBD9BA7F9BC60BC3A }}
 
       - name: 'Deploy to Azure Web App'
         uses: azure/webapps-deploy@v3
         id: deploy-to-webapp
         with:
           app-name: 'air-paradis-sentiment'
-          clean: true
-          startup-command: 'bash startup.sh'
+          slot-name: 'Production'
           
