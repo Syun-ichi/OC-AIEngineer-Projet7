@@ -4,8 +4,6 @@
 
 name: Build and deploy Python app to Azure Web App - air-paradis-sentiment
 
-name: Python application
-
 on:
   [push]
 
