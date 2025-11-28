@@ -8,7 +8,7 @@ PORT=${PORT:-8000}
 
 # Démarrer l'API FastAPI avec uvicorn
 # Azure détecte automatiquement ce script et l'exécute au démarrage
-uvicorn api.main:app \
+uvicorn app.api.main:app \
     --host 0.0.0.0 \
     --port $PORT \
     --workers 2 \
