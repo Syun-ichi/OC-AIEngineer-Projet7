@@ -1,0 +1,36 @@
+# Requirements ULTRA-minimal pour l'API FastAPI
+# Version optimisée pour réduire la taille du package de déploiement
+
+# ============================================
+# CORE API - Obligatoire
+# ============================================
+fastapi>=0.104.0
+uvicorn[standard]>=0.24.0
+pydantic>=2.0.0
+
+# ============================================
+# MACHINE LEARNING - Obligatoire
+# ============================================
+# Modèle simple (sklearn)
+scikit-learn>=1.3.0
+joblib>=1.3.0
+
+# Modèle avancé - Version CPU uniquement (plus léger que tensorflow complet)
+tensorflow-cpu>=2.13.0
+# Note: tensorflow-cpu est ~200MB plus léger que tensorflow
+
+# Calculs numériques
+numpy>=1.24.0
+
+# ============================================
+# NLP - Obligatoire
+# ============================================
+nltk>=3.8.1
+
+# ============================================
+# OPTIONNEL - Décommentez si nécessaire
+# ============================================
+opencensus-ext-azure>=1.1.0  # Pour Azure Application Insights
+# mlflow>=2.8.0  # Pour télécharger les modèles depuis MLflow
+# requests>=2.31.0  # Requis si vous utilisez MLflow
+

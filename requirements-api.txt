@@ -1,0 +1,50 @@
+# Requirements minimal pour l'API FastAPI
+# Ce fichier contient uniquement les dépendances strictement nécessaires pour faire fonctionner l'API
+
+# ============================================
+# CORE API - Obligatoire
+# ============================================
+fastapi>=0.104.0
+uvicorn[standard]>=0.24.0
+pydantic>=2.0.0
+
+# ============================================
+# MACHINE LEARNING - Obligatoire pour les modèles
+# ============================================
+# Pour le modèle simple (sklearn)
+scikit-learn>=1.3.0
+joblib>=1.3.0  # Pour charger/sauvegarder les modèles pickle
+
+# Pour le modèle avancé (Keras/TensorFlow)
+tensorflow>=2.13.0
+# Note: keras est inclus dans tensorflow>=2.13.0
+
+# Calculs numériques (requis par sklearn et tensorflow)
+numpy>=1.24.0
+
+# ============================================
+# NLP - Obligatoire pour le preprocessing
+# ============================================
+nltk>=3.8.1
+# Les ressources NLTK (punkt, stopwords) sont téléchargées automatiquement au runtime
+
+# ============================================
+# OPTIONNEL - Utilisé si disponible
+# ============================================
+# Azure Application Insights (optionnel, l'API fonctionne sans)
+opencensus-ext-azure>=1.1.0
+
+# MLflow (optionnel, utilisé pour télécharger les modèles depuis le registry)
+mlflow>=2.8.0
+requests>=2.31.0  # Utilisé pour vérifier la santé de MLflow
+
+# ============================================
+# NOTES
+# ============================================
+# - Ce fichier est optimisé pour Azure Web App
+# - Taille totale estimée: ~500-800MB (principalement TensorFlow)
+# - Pour réduire la taille, vous pouvez:
+#   - Utiliser tensorflow-cpu au lieu de tensorflow (si pas de GPU)
+#   - Exclure MLflow si vous n'utilisez pas le registry
+#   - Exclure opencensus si vous n'utilisez pas Application Insights
+

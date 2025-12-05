@@ -10,10 +10,10 @@ RUN apt-get update && apt-get install -y \
     && rm -rf /var/lib/apt/lists/*
 
 # Copier uniquement requirements.txt d'abord (pour le cache Docker)
-COPY requirements.txt .
+COPY requirements-api-minimal.txt .
 
 # Installer les dépendances Python
-RUN pip install --no-cache-dir -r requirements.txt
+RUN pip install --no-cache-dir -r requirements-api-minimal.txt
 
 # Copier uniquement les fichiers nécessaires pour l'API
 # Structure du package app
