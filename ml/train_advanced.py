@@ -2,17 +2,31 @@
 Script d'entraînement pour le modèle avancé: CNN/BiLSTM avec embeddings pré-entraînés.
 """
 import sys
+import os
 from pathlib import Path
 import pandas as pd
 import numpy as np
 import logging
 import time
 
+# Force usage of tf_keras (legacy Keras 2) to ensure TFLite compatibility
+os.environ["TF_USE_LEGACY_KERAS"] = "1"
+
 import tensorflow as tf
-from tensorflow import keras
-from tensorflow.keras import layers, callbacks
-from tensorflow.keras.preprocessing.text import Tokenizer
-from tensorflow.keras.preprocessing.sequence import pad_sequences
+
+try:
+    import tf_keras as keras
+    from tf_keras import layers, callbacks
+    from tf_keras.preprocessing.text import Tokenizer
+    from tf_keras.preprocessing.sequence import pad_sequences
+    print("Utilisation de tf_keras (Keras 2 compatible)")
+except ImportError:
+    print("tf_keras non trouvé, utilisation de tensorflow.keras standard (peut causer des problèmes de conversion TFLite avec TF 2.16+)")
+    from tensorflow import keras
+    from tensorflow.keras import layers, callbacks
+    from tensorflow.keras.preprocessing.text import Tokenizer
+    from tensorflow.keras.preprocessing.sequence import pad_sequences
+
 import mlflow
 import mlflow.keras
 import matplotlib
@@ -154,35 +168,45 @@ def build_model(embedding_matrix=None, embedding_type='glove'):
     """
     logger.info(f"Construction du modèle avec {embedding_type}...")
     
-    model = keras.Sequential([
-        # Couche d'embedding
-        layers.Embedding(
-            input_dim=VOCAB_SIZE,
-            output_dim=EMBEDDING_DIM,
-            weights=[embedding_matrix] if embedding_matrix is not None else None,
-            trainable=embedding_matrix is None  # Entraîner si pas d'embeddings pré-entraînés
-        ),
-        # Dropout
-        layers.Dropout(0.3),
-        # CNN 1D (garde la dimension temporelle pour le LSTM)
-        layers.Conv1D(128, 5, activation='relu'),
-        layers.Dropout(0.3),
-        # BiLSTM (traite les séquences)
-        layers.Bidirectional(layers.LSTM(64, return_sequences=True)),
-        layers.Bidirectional(layers.LSTM(32)),
-        # Dense layers
-        layers.Dense(64, activation='relu'),
-        layers.Dropout(0.5),
-        layers.Dense(32, activation='relu'),
-        layers.Dropout(0.3),
-        # Output
-        layers.Dense(1, activation='sigmoid')
-    ])
+    # Nous utilisons l'API fonctionnelle pour définir explicitement l'input
+    inputs = keras.Input(shape=(MAX_SEQUENCE_LENGTH,), dtype="int32")
+
+    # Couche d'embedding
+    x = layers.Embedding(
+        input_dim=VOCAB_SIZE,
+        output_dim=EMBEDDING_DIM,
+        weights=[embedding_matrix] if embedding_matrix is not None else None,
+        trainable=embedding_matrix is None  # Entraîner si pas d'embeddings pré-entraînés
+    )(inputs)
+
+    # Dropout
+    x = layers.Dropout(0.3)(x)
+
+    # CNN 1D (garde la dimension temporelle pour le LSTM)
+    x = layers.Conv1D(128, 5, activation='relu')(x)
+    x = layers.Dropout(0.3)(x)
+
+    # BiLSTM (traite les séquences)
+    # NOTE: unroll=True est essentiel pour la compatibilité TFLite standard sans Flex Delegates
+    # pour éviter les ops TensorList dynamiques.
+    x = layers.Bidirectional(layers.LSTM(64, return_sequences=True, unroll=True))(x)
+    x = layers.Bidirectional(layers.LSTM(32, unroll=True))(x)
+
+    # Dense layers
+    x = layers.Dense(64, activation='relu')(x)
+    x = layers.Dropout(0.5)(x)
+    x = layers.Dense(32, activation='relu')(x)
+    x = layers.Dropout(0.3)(x)
+
+    # Output
+    outputs = layers.Dense(1, activation='sigmoid')(x)
+
+    model = keras.Model(inputs=inputs, outputs=outputs)
     
     model.compile(
         optimizer='adam',
         loss='binary_crossentropy',
-        metrics=['accuracy', tf.keras.metrics.Precision(), tf.keras.metrics.Recall()]
+        metrics=['accuracy', keras.metrics.Precision(), keras.metrics.Recall()]
     )
     
     return model
@@ -329,12 +353,37 @@ def load_data():
     return train_df, val_df
 
 
-def main(embedding_type='glove'):
+def export_to_tflite(model, output_path: str):
+    """
+    Convertit le modèle Keras en TFLite.
+    """
+    logger.info(f"Conversion du modèle en TFLite vers {output_path}...")
+    try:
+        converter = tf.lite.TFLiteConverter.from_keras_model(model)
+
+        # Optimisations par défaut
+        converter.optimizations = [tf.lite.Optimize.DEFAULT]
+
+        tflite_model = converter.convert()
+
+        with open(output_path, "wb") as f:
+            f.write(tflite_model)
+
+        size_kb = len(tflite_model) / 1024
+        logger.info(f"Modèle TFLite sauvegardé avec succès. Taille: {size_kb:.2f} KB")
+        return True
+    except Exception as e:
+        logger.error(f"Erreur lors de la conversion TFLite: {e}")
+        return False
+
+
+def main(embedding_type='glove', tflite_output=None):
     """
     Point d'entrée principal.
     
     Args:
         embedding_type: 'glove' ou 'fasttext'
+        tflite_output: Chemin optionnel pour sauvegarder le modèle TFLite
     """
     start_time = time.time()  # Mesurer le temps de début
     
@@ -377,6 +426,10 @@ def main(embedding_type='glove'):
         logger.info("Métriques de validation:")
         for key, value in metrics.items():
             logger.info(f"  {key}: {value:.4f}")
+
+        # Exporter en TFLite si demandé
+        if tflite_output:
+            export_to_tflite(model, tflite_output)
         
         # Graphiques
         plots_dir = Path(__file__).parent.parent / "plots"
@@ -440,6 +493,11 @@ def main(embedding_type='glove'):
                 import shutil
                 shutil.copy2(temp_tokenizer_path, local_tokenizer_path)
                 logger.info(f"Tokenizer également sauvegardé localement dans {local_tokenizer_path}")
+
+                # Si TFLite généré, le logger
+                if tflite_output and os.path.exists(tflite_output):
+                    mlflow.log_artifact(tflite_output, artifact_path="models")
+                    logger.info(f"Modèle TFLite loggé dans MLflow: {tflite_output}")
             
             # Créer une signature manuelle pour le modèle Keras
             from mlflow.models import ModelSignature
@@ -476,7 +534,7 @@ if __name__ == "__main__":
     
     parser = argparse.ArgumentParser()
     parser.add_argument('--embedding', choices=['glove', 'fasttext'], default='glove')
+    parser.add_argument('--tflite_output', type=str, help='Path to save TFLite model')
     args = parser.parse_args()
     
-    main(embedding_type=args.embedding)
-
+    main(embedding_type=args.embedding, tflite_output=args.tflite_output)
