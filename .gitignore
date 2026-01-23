@@ -43,7 +43,6 @@ models/
 
 # Jupyter Notebook
 .ipynb_checkpoints
-*.ipynb
 
 # IDEs
 .vscode/
@@ -91,3 +90,4 @@ temp/
 
 
 plots/
+.archive/
