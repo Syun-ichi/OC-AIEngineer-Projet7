@@ -66,11 +66,9 @@ async def lifespan(app: FastAPI):
 
     # Startup
     try:
-        logger.info("Chargement du modèle...")
-        model_type = os.getenv("MODEL_TYPE", "advanced")
-        logger.info(f"Type de modèle demandé: {model_type}")
-        model_loader = get_model_loader(model_type=model_type)
-        logger.info(f"Modèle chargé avec succès: {model_loader.model_version}")
+        logger.info("Chargement du modèle TFLite...")
+        model_loader = get_model_loader()
+        logger.info(f"Modèle TFLite chargé avec succès: {model_loader.model_version}")
     except Exception as e:
         logger.error(f"Erreur lors du chargement du modèle: {e}", exc_info=True)
         logger.warning("L'API démarre sans modèle. Les endpoints /predict retourneront une erreur 503.")

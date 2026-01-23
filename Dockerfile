@@ -4,16 +4,16 @@ FROM python:3.11-slim
 WORKDIR /app
 
 # Installer les dépendances système
-RUN apt-get update && apt-get install -y \
-    gcc \
-    g++ \
-    && rm -rf /var/lib/apt/lists/*
+# RUN apt-get update && apt-get install -y \
+#     gcc \
+#     g++ \
+#     && rm -rf /var/lib/apt/lists/*
 
 # Copier uniquement requirements.txt d'abord (pour le cache Docker)
-COPY requirements-api-minimal.txt .
+COPY requirements-api.txt ./requirements-api.txt
 
 # Installer les dépendances Python
-RUN pip install --no-cache-dir -r requirements-api-minimal.txt
+RUN pip install --no-cache-dir -r requirements-api.txt
 
 # Copier uniquement les fichiers nécessaires pour l'API
 # Structure du package app
@@ -24,12 +24,14 @@ COPY app/api/ app/api/
 COPY ml/__init__.py ml/
 COPY ml/preprocess.py ml/
 
+# Copier le modèle TFLite (inclut TextVectorization, pas besoin de tokenizer externe)
+COPY text_classifier.tflite ./text_classifier.tflite
+
 # Créer les répertoires nécessaires
 RUN mkdir -p models data/processed
 
 # Variables d'environnement
 ENV PYTHONUNBUFFERED=1
-ENV MODEL_TYPE=advanced
 
 # Port
 EXPOSE 8000

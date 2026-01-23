@@ -12,15 +12,15 @@ pydantic>=2.0.0
 # MACHINE LEARNING - Obligatoire pour les modèles
 # ============================================
 # Pour le modèle simple (sklearn)
-scikit-learn>=1.3.0
-joblib>=1.3.0  # Pour charger/sauvegarder les modèles pickle
+scikit-learn>=1.5.0  # Compatible avec NumPy 2.x
+joblib>=1.4.0  # Compatible avec NumPy 2.x - Pour charger/sauvegarder les modèles pickle
 
 # Pour le modèle avancé (Keras/TensorFlow)
 tensorflow>=2.13.0
 # Note: keras est inclus dans tensorflow>=2.13.0
 
 # Calculs numériques (requis par sklearn et tensorflow)
-numpy>=1.24.0
+numpy>=2.0.0  # Compatible avec scikit-learn 1.5+ et joblib 1.4+
 
 # ============================================
 # NLP - Obligatoire pour le preprocessing

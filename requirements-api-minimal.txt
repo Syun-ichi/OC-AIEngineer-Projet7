@@ -11,21 +11,13 @@ pydantic>=2.0.0
 # ============================================
 # MACHINE LEARNING - Obligatoire
 # ============================================
-# Modèle simple (sklearn)
-scikit-learn>=1.3.0
-joblib>=1.3.0
-
-# Modèle avancé - Version CPU uniquement (plus léger que tensorflow complet)
-tensorflow-cpu>=2.13.0
-# Note: tensorflow-cpu est ~200MB plus léger que tensorflow
+# TensorFlow Lite Runtime (beaucoup plus léger que tensorflow complet)
+tflite-runtime==2.14.0
+# Note: tensorflow-lite-runtime est ~5-10MB vs ~200MB pour tensorflow-cpu
+# Le modèle TFLite inclut TextVectorization (tokenizer intégré), pas besoin de tokenizer externe
 
 # Calculs numériques
-numpy>=1.24.0
-
-# ============================================
-# NLP - Obligatoire
-# ============================================
-nltk>=3.8.1
+numpy>=1.24.0,<2.0.0 
 
 # ============================================
 # OPTIONNEL - Décommentez si nécessaire
