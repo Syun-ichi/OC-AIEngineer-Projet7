@@ -107,7 +107,7 @@ services:
   api:
     build:
       context: .
-      dockerfile: Dockerfile
+      dockerfile: Dockerfile.api
     container_name: sentiment-api
     depends_on:
       mlflow:

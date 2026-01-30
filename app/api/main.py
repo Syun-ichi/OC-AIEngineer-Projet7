@@ -1,15 +1,16 @@
 """
 API FastAPI pour la prédiction de sentiment.
 """
+import numpy as np
 import tensorflow as tf
 from fastapi import FastAPI, HTTPException
 from contextlib import asynccontextmanager
 import logging
 import os
-from textprocessor import TextPreprocessor
+from api.textprocessor import TextPreprocessor
 from fastapi.middleware.cors import CORSMiddleware
 
-from schemas import TweetInput, PredictionOutput, FeedbackInput
+from api.schemas import TweetInput, PredictionOutput, FeedbackInput
 
 # Azure Application Insights
 HAS_APP_INSIGHTS = False
@@ -73,7 +74,7 @@ async def lifespan(app: FastAPI):
         print("Chargement du modèle...")
 
         # Simulation d'un modèle pour l'exemple (à supprimer si vous chargez un vrai fichier)
-        model = tf.keras.models.load_model('model/fasttext.keras')
+        model = tf.keras.models.load_model('/app/api/model/fasttext.keras')
 
         print("Modèle chargé avec succès.")
     except Exception as e:
@@ -138,21 +139,35 @@ async def predict(tweet: TweetInput):
 
     preprocessor = TextPreprocessor(remove_stopwords=True, stem=False)
     text = preprocessor.preprocess(tweet.text)
+    # Le modèle Keras attend un batch : shape (1,) ou (1, 1), pas un scalaire ()
+    input_batch = tf.convert_to_tensor([[text]], dtype=tf.string)
 
     try:
         if HAS_APP_INSIGHTS and tracer:
             with tracer.span(name="predict"):
-                sentiment, probability = model.predict(text)
+                output = model.predict(input_batch, verbose=0)
         else:
-            sentiment, probability = model.predict(text)
+            output = model.predict(input_batch, verbose=0)
+
+        # Extraire la probabilité selon la forme de sortie (1,), (1,1) ou (1,2)
+        out = np.array(output)
+        if out.ndim == 1:
+            probability = float(out[0])
+        elif out.shape[-1] == 1:
+            probability = float(out[0, 0])
+        else:
+            probability = float(out[0, 1])
+        sentiment = "positive" if probability > 0.5 else "negative"
+        model_version = getattr(model, "model_version", f"tf_{tf.__version__}")
 
         logger.info(
-            f"Prédiction: {sentiment} (probabilité: {probability:.2f}) pour: {text[:50]}...")
+            "Prédiction: %s (probabilité: %.2f) pour: %s...",
+            sentiment, probability, text[:50] if len(text) > 50 else text)
 
         return PredictionOutput(
             sentiment=sentiment,
             probability=probability,
-            model_version=model.model_version
+            model_version=model_version
         )
 
     except ValueError as e:
