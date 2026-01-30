@@ -2,7 +2,6 @@
 Schémas Pydantic pour l'API.
 """
 from pydantic import BaseModel, Field, ConfigDict
-from typing import Optional
 
 
 class TweetInput(BaseModel):
@@ -14,8 +13,13 @@ class TweetInput(BaseModel):
             }
         }
     )
-    
-    text: str = Field(..., description="Texte du tweet à analyser", min_length=1, max_length=500)
+
+    text: str = Field(
+        ...,
+        description="Texte du tweet à analyser",
+        min_length=1,
+        max_length=500
+        )
 
 
 class PredictionOutput(BaseModel):
@@ -29,9 +33,17 @@ class PredictionOutput(BaseModel):
             }
         }
     )
-    
-    sentiment: str = Field(..., description="Sentiment prédit: 'positive' ou 'negative'")
-    probability: float = Field(..., description="Probabilité de sentiment positif (0-1)", ge=0.0, le=1.0)
+
+    sentiment: str = Field(
+        ...,
+        description="Sentiment prédit: 'positive' ou 'negative'"
+        )
+    probability: float = Field(
+        ...,
+        description="Probabilité de sentiment positif (0-1)",
+        ge=0.0,
+        le=1.0
+        )
     model_version: str = Field(..., description="Version du modèle utilisé")
 
 
@@ -46,8 +58,10 @@ class FeedbackInput(BaseModel):
             }
         }
     )
-    
+
     text: str = Field(..., description="Texte du tweet")
     prediction: str = Field(..., description="Prédiction faite par le modèle")
-    correct: bool = Field(..., description="True si la prédiction était correcte, False sinon")
-
+    correct: bool = Field(
+        ...,
+        description="True si la prédiction était correcte, False sinon"
+        )
