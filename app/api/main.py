@@ -1,65 +1,49 @@
 """
 API FastAPI pour la prédiction de sentiment.
 """
+import os
+
+# Réduire les logs TensorFlow (GPU/CUDA, oneDNN, AVX) avant l'import de tf
+os.environ.setdefault("TF_CPP_MIN_LOG_LEVEL", "2")  # 0=all, 1=INFO, 2=WARNING, 3=ERROR
+os.environ.setdefault("CUDA_VISIBLE_DEVICES", "")   # Forcer CPU si pas de GPU
+
+import logging
 import numpy as np
 import tensorflow as tf
-from fastapi import FastAPI, HTTPException
 from contextlib import asynccontextmanager
-import logging
-import os
-from api.textprocessor import TextPreprocessor
+
+from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 
+# --- 1. Importation Azure OpenTelemetry (La méthode moderne) ---
+from azure.monitor.opentelemetry import configure_azure_monitor
+
+from api.textprocessor import TextPreprocessor
 from api.schemas import TweetInput, PredictionOutput, FeedbackInput
 
-# Azure Application Insights
-HAS_APP_INSIGHTS = False
-tracer = None
-
-try:
-    from opencensus.ext.azure.log_exporter import AzureLogHandler
-    from opencensus.trace import config_integration
-    from opencensus.ext.azure.trace_exporter import AzureExporter
-    from opencensus.trace.tracer import Tracer
-    from opencensus.trace.samplers import ProbabilitySampler
-
-    APP_INSIGHTS_CONNECTION_STRING = os.getenv(
-        "APPLICATIONINSIGHTS_CONNECTION_STRING", "").strip()
-    HAS_APP_INSIGHTS = bool(APP_INSIGHTS_CONNECTION_STRING)
-
-    if HAS_APP_INSIGHTS:
-        try:
-            # Essayer d'initialiser les intégrations (peuvent échouer si les modules ne sont pas disponibles)
-            try:
-                config_integration.trace_integrations(['logging', 'requests'])
-            except Exception:
-                # Les intégrations logging/requests peuvent ne pas être disponibles
-                # Ce n'est pas critique, on continue sans elles
-                pass
-
-            # Logger
-            logger = logging.getLogger(__name__)
-            logger.addHandler(AzureLogHandler(
-                connection_string=APP_INSIGHTS_CONNECTION_STRING))
-
-            # Tracer
-            exporter = AzureExporter(
-                connection_string=APP_INSIGHTS_CONNECTION_STRING)
-            tracer = Tracer(exporter=exporter, sampler=ProbabilitySampler(1.0))
-        except Exception as e:
-            # Si l'initialisation échoue (connection string invalide, etc.), on continue sans App Insights
-            HAS_APP_INSIGHTS = False
-            tracer = None
-            logging.warning(
-                f"Impossible d'initialiser Azure Application Insights: {e}. L'application continuera sans monitoring.")
-except ImportError:
-    # opencensus n'est pas installé ou les modules ne sont pas disponibles
-    HAS_APP_INSIGHTS = False
-    tracer = None
-
+# Configuration du Logging standard
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
 
+# --- 2. Configuration Application Insights ---
+# Doit être exécuté AVANT la création de l'application FastAPI
+APP_INSIGHTS_CONNECTION_STRING = os.getenv("APPLICATIONINSIGHTS_CONNECTION_STRING", "").strip()
+
+if APP_INSIGHTS_CONNECTION_STRING:
+    try:
+        configure_azure_monitor(
+            connection_string=APP_INSIGHTS_CONNECTION_STRING,
+            # logger_name permet de capturer les logs Python standard vers Azure
+            logger_name=__name__,
+        )
+        logger.info("Azure Application Insights configuré avec succès.")
+    except Exception as e:
+        logger.warning(f"Impossible d'initialiser Azure App Insights: {e}")
+else:
+    logger.warning("Aucune Connection String Azure trouvée. Le monitoring est désactivé.")
+
+
+# Variable globale pour le modèle
 model = None
 
 
@@ -68,12 +52,8 @@ async def lifespan(app: FastAPI):
     # Charge le modèle au démarrage
     global model
     try:
-        # Remplacez par le chemin de votre modèle (.h5 ou .keras)
-        # Si vous n'avez pas de modèle, on charge un modèle factice ici pour l'exemple
-        # model = tf.keras.models.load_model('mon_modele.keras')
         print("Chargement du modèle...")
 
-        # Simulation d'un modèle pour l'exemple (à supprimer si vous chargez un vrai fichier)
         model = tf.keras.models.load_model('/app/api/model/fasttext.keras')
 
         print("Modèle chargé avec succès.")
@@ -143,13 +123,14 @@ async def predict(tweet: TweetInput):
     input_batch = tf.convert_to_tensor([[text]], dtype=tf.string)
 
     try:
-        if HAS_APP_INSIGHTS and tracer:
-            with tracer.span(name="predict"):
-                output = model.predict(input_batch, verbose=0)
-        else:
-            output = model.predict(input_batch, verbose=0)
-
-        # Extraire la probabilité selon la forme de sortie (1,), (1,1) ou (1,2)
+        # --- 3. Suppression des spans manuels ---
+        # OpenTelemetry capture déjà cette requête HTTP et sa durée.
+        # Si tu veux tracer l'inférence spécifiquement, le logger suffit souvent,
+        # ou on peut créer un span manuel via 'opentelemetry.trace' (plus rare en usage simple).
+        
+        # Simulation prédiction (à remplacer par model.predict réel)
+        output = model.predict(input_batch, verbose=0)
+        
         out = np.array(output)
         if out.ndim == 1:
             probability = float(out[0])
@@ -157,12 +138,23 @@ async def predict(tweet: TweetInput):
             probability = float(out[0, 0])
         else:
             probability = float(out[0, 1])
+            
         sentiment = "positive" if probability > 0.5 else "negative"
         model_version = getattr(model, "model_version", f"tf_{tf.__version__}")
 
+        # --- 4. Logging Enrichi (Custom Dimensions) ---
+        # Au lieu de juste logger le texte, on passe un dictionnaire 'extra'.
+        # Ces données apparaîtront dans la colonne "customDimensions" sur Azure.
         logger.info(
-            "Prédiction: %s (probabilité: %.2f) pour: %s...",
-            sentiment, probability, text[:50] if len(text) > 50 else text)
+            f"Prédiction effectuée: {sentiment}",
+            extra={
+                "custom_dimensions": {
+                    "tweet_text_snippet": text[:50],
+                    "prediction_score": probability,
+                    "model_version": model_version
+                }
+            }
+        )
 
         return PredictionOutput(
             sentiment=sentiment,
@@ -170,43 +162,31 @@ async def predict(tweet: TweetInput):
             model_version=model_version
         )
 
-    except ValueError as e:
-        logger.error(
-            f"Erreur de validation lors de la prédiction: {e}", exc_info=True)
-        raise HTTPException(
-            status_code=503, detail=f"Modèle non disponible: {str(e)}")
     except Exception as e:
+        # L'exception sera automatiquement capturée par App Insights comme un "Failure"
         logger.error(f"Erreur lors de la prédiction: {e}", exc_info=True)
-        import traceback
-        error_detail = f"Erreur lors de la prédiction: {str(e)}"
-        logger.error(f"Traceback complet: {traceback.format_exc()}")
-        raise HTTPException(status_code=500, detail=error_detail)
+        raise HTTPException(status_code=500, detail=str(e))
 
 
 @app.post("/feedback")
 async def feedback(feedback_data: FeedbackInput):
     """
-    Enregistre le feedback utilisateur pour le monitoring.
-
-    Args:
-        feedback_data: FeedbackInput avec les informations
-
-    Returns:
-        Confirmation
+    Enregistre le feedback.
     """
-    if HAS_APP_INSIGHTS:
-        # Logger le feedback (seulement si la prédiction était incorrecte)
-        if not feedback_data.correct:
-            logger.warning(
-                f"Prédiction incorrecte: texte='{feedback_data.text[:100]}', "
-                f"prédiction='{feedback_data.prediction}'"
-            )
-
-            # Envoyer une trace custom à Application Insights
-            if tracer:
-                with tracer.span(name="feedback_incorrect"):
-                    # Données envoyées automatiquement à App Insights
-                    pass
+    # Si la prédiction était fausse, on loggue un avertissement ou une info structurée
+    if not feedback_data.correct:
+        logger.warning(
+            "Feedback Utilisateur: Prédiction Incorrecte",
+            extra={
+                "custom_dimensions": {
+                    "event_type": "feedback_incorrect",
+                    "original_text": feedback_data.text[:100],
+                    "predicted_sentiment": feedback_data.prediction
+                }
+            }
+        )
+    else:
+        logger.info("Feedback Utilisateur: Prédiction Correcte")
 
     return {"message": "Feedback enregistré", "status": "success"}
 

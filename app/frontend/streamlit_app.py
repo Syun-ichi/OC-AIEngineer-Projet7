@@ -18,6 +18,8 @@ st.set_page_config(
 st.title("✈️ Air Paradis - Analyse de Sentiment")
 st.markdown("Entrez un tweet pour analyser son sentiment.")
 
+if 'resultat_analyse' not in st.session_state:
+    st.session_state.resultat_analyse = None
 
 def call_api(text: str) -> Optional[dict]:
     """Appelle l'API de prédiction."""
@@ -52,7 +54,6 @@ def send_feedback(text: str, prediction: str, correct: bool):
         st.error(f"Erreur lors de l'envoi du feedback: {e}")
         return False
 
-
 # Interface
 tweet_text = st.text_area(
     "Entrez le texte du tweet:",
@@ -66,47 +67,47 @@ if st.button("🔍 Analyser le sentiment", type="primary"):
         st.warning("Veuillez entrer un texte.")
     else:
         with st.spinner("Analyse en cours..."):
-            result = call_api(tweet_text)
+            # On stocke le résultat dans le session_state au lieu d'une variable locale
+            st.session_state.resultat_analyse = call_api(tweet_text)
+
+if st.session_state.resultat_analyse:
+    result = st.session_state.resultat_analyse
+    sentiment = result["sentiment"]
+    probability = result["probability"]
+    model_version = result["model_version"]
+
+    # Affichage du résultat
+    col1, col2 = st.columns(2)
+    
+    with col1:
+        if sentiment == "positive":
+            st.success(f"Sentiment: **{sentiment.upper()}** 😊")
+        else:
+            st.error(f"Sentiment: **{sentiment.upper()}** 😞")
+    
+    with col2:
+        st.info(f"Probabilité: **{probability:.2%}**")
+    
+    # Barre de progression
+    st.progress(probability)
+    
+    # Version du modèle
+    st.caption(f"Modèle: {model_version}")
         
-        if result:
-            sentiment = result["sentiment"]
-            probability = result["probability"]
-            model_version = result["model_version"]
+    # --- Feedback ---
+    st.markdown("---")
+    st.markdown("### Feedback")
+    col_fb1, col_fb2 = st.columns(2)
+    
+    with col_fb1:
+        if st.button("✅ Correct", use_container_width=True):
+            if send_feedback(tweet_text, sentiment, True):
+                st.toast("Merci pour votre feedback !", icon="✅")
             
-            # Affichage du résultat
-            col1, col2 = st.columns(2)
-            
-            with col1:
-                if sentiment == "positive":
-                    st.success(f"Sentiment: **{sentiment.upper()}** 😊")
-                else:
-                    st.error(f"Sentiment: **{sentiment.upper()}** 😞")
-            
-            with col2:
-                st.info(f"Probabilité: **{probability:.2%}**")
-            
-            # Barre de progression
-            st.progress(probability)
-            
-            # Version du modèle
-            st.caption(f"Modèle: {model_version}")
-            
-            # Bouton de feedback
-            st.markdown("---")
-            st.markdown("### Feedback")
-            st.markdown("La prédiction était-elle correcte?")
-            
-            col_fb1, col_fb2 = st.columns(2)
-            
-            with col_fb1:
-                if st.button("✅ Correct", use_container_width=True):
-                    send_feedback(tweet_text, sentiment, True)
-                    st.success("Merci pour votre feedback!")
-            
-            with col_fb2:
-                if st.button("❌ Incorrect", use_container_width=True):
-                    send_feedback(tweet_text, sentiment, False)
-                    st.info("Feedback enregistré. Merci!")
+    with col_fb2:
+        if st.button("❌ Incorrect", use_container_width=True):
+            if send_feedback(tweet_text, sentiment, False):
+                st.toast("Feedback enregistré. Merci !", icon="ℹ️")
 
 # Sidebar
 with st.sidebar:

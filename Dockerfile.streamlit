@@ -10,7 +10,7 @@ RUN pip install --no-cache-dir -r requirements-streamlit.txt
 # Copier uniquement les fichiers nécessaires pour le frontend
 # Structure du package app (minimal)
 COPY app/__init__.py app/
-COPY app/ui/ app/ui/
+COPY app/frontend/ app/ui/
 
 # Variables d'environnement
 ENV PYTHONUNBUFFERED=1

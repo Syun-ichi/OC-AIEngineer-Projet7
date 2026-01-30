@@ -23,7 +23,7 @@ nltk>=3.8.1
 # OPTIONNEL - Utilisé si disponible
 # ============================================
 # Azure Application Insights (optionnel, l'API fonctionne sans)
-opencensus-ext-azure>=1.1.0
+azure-monitor-opentelemetry
 
 requests>=2.31.0 
 

@@ -65,3 +65,9 @@ class FeedbackInput(BaseModel):
         ...,
         description="True si la prédiction était correcte, False sinon"
         )
+
+
+class FeedbackResponse(BaseModel):
+    """Réponse après enregistrement du feedback."""
+    message: str = Field(..., description="Message de confirmation")
+    status: str = Field(..., description="'success' ou 'error'")

@@ -17,9 +17,6 @@ COPY app/api/ /app/api/
 # Copier le modèle TFLite (inclut TextVectorization, pas besoin de tokenizer externe)
 COPY models/model_fasttext.keras /app/api/model/fasttext.keras
 
-# Variables d'environnement
-ENV PYTHONUNBUFFERED=1
-
 # Port
 EXPOSE 8000
 
