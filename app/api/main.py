@@ -1,12 +1,6 @@
 """
 API FastAPI pour la prédiction de sentiment.
 """
-import os
-
-# Réduire les logs TensorFlow (GPU/CUDA, oneDNN, AVX) avant l'import de tf
-os.environ.setdefault("TF_CPP_MIN_LOG_LEVEL", "2")  # 0=all, 1=INFO, 2=WARNING, 3=ERROR
-os.environ.setdefault("CUDA_VISIBLE_DEVICES", "")   # Forcer CPU si pas de GPU
-
 import logging
 import numpy as np
 import tensorflow as tf
@@ -21,19 +15,27 @@ from azure.monitor.opentelemetry import configure_azure_monitor
 from api.textprocessor import TextPreprocessor
 from api.schemas import TweetInput, PredictionOutput, FeedbackInput
 
+import os
+
+# Réduire les logs TensorFlow (GPU/CUDA, oneDNN, AVX) avant l'import de tf
+os.environ.setdefault("TF_CPP_MIN_LOG_LEVEL", "2")  # 0=all, 1=INFO, 2=WARNING, 3=ERROR
+os.environ.setdefault("CUDA_VISIBLE_DEVICES", "")   # Forcer CPU si pas de GPU
+
 # Configuration du Logging standard
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
 
 # --- 2. Configuration Application Insights ---
 # Doit être exécuté AVANT la création de l'application FastAPI
-APP_INSIGHTS_CONNECTION_STRING = os.getenv("APPLICATIONINSIGHTS_CONNECTION_STRING", "").strip()
+APP_INSIGHTS_CONNECTION_STRING = os.getenv(
+    "APPLICATIONINSIGHTS_CONNECTION_STRING",
+     "").strip()
 
 if APP_INSIGHTS_CONNECTION_STRING:
     try:
         configure_azure_monitor(
             connection_string=APP_INSIGHTS_CONNECTION_STRING,
-            # logger_name permet de capturer les logs Python standard vers Azure
+            # logger_name permet de capturer les logs Python
             logger_name=__name__,
         )
         logger.info("Azure Application Insights configuré avec succès.")
