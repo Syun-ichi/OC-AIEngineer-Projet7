@@ -10,9 +10,6 @@ services:
       # Azure Application Insights (optionnel, défini dans .env)
       APPLICATIONINSIGHTS_CONNECTION_STRING: ${APPLICATIONINSIGHTS_CONNECTION_STRING:-}
 
-    ports:
-      - "${API_PORT:-8000}:8000"
-
     deploy:
       replicas: 1
       restart_policy:
