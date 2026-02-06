@@ -12,8 +12,8 @@ from fastapi.middleware.cors import CORSMiddleware
 # --- 1. Importation Azure OpenTelemetry (La méthode moderne) ---
 from azure.monitor.opentelemetry import configure_azure_monitor
 
-from api.textprocessor import TextPreprocessor
-from api.schemas import TweetInput, PredictionOutput, FeedbackInput
+from textprocessor import TextPreprocessor
+from schemas import TweetInput, PredictionOutput, FeedbackInput
 
 import os
 
@@ -29,7 +29,7 @@ logger = logging.getLogger(__name__)
 # Doit être exécuté AVANT la création de l'application FastAPI
 APP_INSIGHTS_CONNECTION_STRING = os.getenv(
     "APPLICATIONINSIGHTS_CONNECTION_STRING",
-     "").strip()
+    "").strip()
 
 if APP_INSIGHTS_CONNECTION_STRING:
     try:
