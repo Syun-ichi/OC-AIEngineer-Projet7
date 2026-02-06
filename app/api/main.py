@@ -56,7 +56,7 @@ async def lifespan(app: FastAPI):
     try:
         print("Chargement du modèle...")
 
-        model = tf.keras.models.load_model('/app/api/model/fasttext.keras')
+        model = tf.keras.models.load_model('/app/model/fasttext.keras')
 
         print("Modèle chargé avec succès.")
     except Exception as e:
