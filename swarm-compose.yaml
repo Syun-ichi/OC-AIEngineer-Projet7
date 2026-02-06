@@ -1,7 +1,6 @@
 services:
   api:
     image: registry.te46.local:5005/fmuller/oc-projet7-sentiment/backend:latest
-    container_name: sentiment-api
     networks:
       - sentiment-network
 
@@ -34,8 +33,6 @@ services:
 
   frontend:
     image: registry.te46.local:5005/fmuller/oc-projet7-sentiment/frontend:latest
-    container_name: sentiment-frontend
-
     networks:
       - sentiment-network
 
@@ -49,5 +46,5 @@ services:
 
 
 networks:
-  default:
-    name: sentiment-network
+  sentiment-network:
+    driver: overlay
