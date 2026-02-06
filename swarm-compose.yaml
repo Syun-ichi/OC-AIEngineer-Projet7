@@ -1,6 +1,6 @@
 services:
   api:
-    image: registry.te46.local:5005/fmuller/OC-Projet7-sentiment/backend:latest
+    image: registry.te46.local:5005/fmuller/oc-projet7-sentiment/backend:latest
     container_name: sentiment-api
     networks:
       - sentiment-network
@@ -33,7 +33,7 @@ services:
       retries: 3
 
   frontend:
-    image: registry.te46.local:5005/fmuller/OC-Projet7-sentiment/frontend:latest
+    image: registry.te46.local:5005/fmuller/oc-projet7-sentiment/frontend:latest
     container_name: sentiment-frontend
 
     networks:
