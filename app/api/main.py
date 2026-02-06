@@ -5,6 +5,7 @@ import logging
 import numpy as np
 import tensorflow as tf
 from contextlib import asynccontextmanager
+from pathlib import Path
 
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
@@ -55,8 +56,10 @@ async def lifespan(app: FastAPI):
     global model
     try:
         print("Chargement du modèle...")
+        dir_path = Path(__file__).parent / 'model'
+        keras_models = [f for f in dir_path.glob('*.keras')]
 
-        model = tf.keras.models.load_model('/app/model/fasttext.keras')
+        model = tf.keras.models.load_model(keras_models[0])
 
         print("Modèle chargé avec succès.")
     except Exception as e:
