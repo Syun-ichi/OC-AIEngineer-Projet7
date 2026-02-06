@@ -192,6 +192,6 @@ deploy:portainer:
         exit 1
       fi
 
-    - curl -X POST -f "$PORTAINER_WEBHOOK_URL"
+    - curl -k -X POST -f "$PORTAINER_WEBHOOK_URL"
     - echo ""
     - echo "✅ Signal de déploiement envoyé avec succès."
