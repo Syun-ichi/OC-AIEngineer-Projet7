@@ -1,0 +1,176 @@
+stages:
+  - version
+  - build
+  - push
+
+# La pipeline ne se déclenche que sur les tags
+workflow:
+  rules:
+    - if: '$CI_COMMIT_TAG'
+      when: always
+    - when: never
+
+variables:
+  BACKEND_IMAGE: $CI_REGISTRY_IMAGE/backend
+  FRONTEND_IMAGE: $CI_REGISTRY_IMAGE/frontend
+  BDD_IMAGE: $CI_REGISTRY_IMAGE/bdd
+  TAG_COMMIT: $CI_COMMIT_SHORT_SHA
+  TAG_BRANCH: $CI_COMMIT_REF_SLUG
+  # Configuration Git (sans vérification SSL pour environnement local)
+  GIT_SSL_NO_VERIFY: "true"
+  # Configuration Docker-in-Docker (sans TLS pour environnement local)
+  DOCKER_HOST: tcp://docker:2375
+  DOCKER_TLS_CERTDIR: ""
+  # Registry HTTP (insecure) pour environnement local
+  DOCKER_DRIVER: overlay2
+
+# Service Docker-in-Docker avec registry insecure
+.dind_service: &dind_service
+  - name: docker:24-dind
+    command: ["--insecure-registry=registry.te46.local:5005"]
+
+# =============================================================================
+# VERSION - Détermination automatique de la version et du type de build
+# =============================================================================
+# Formats acceptés :
+#   - Release : v1.0.0 ou 1.0.0        → image:1.0.0, image:latest
+#   - Nightly : v1.0.0-nightly         → image:nightly-1.0.0, image:latest-nightly
+version:
+  stage: version
+  image: alpine:latest
+  script:
+    - |
+      TAG_WITHOUT_V=${CI_COMMIT_TAG#v}
+      
+      # Détecter le type de build
+      if echo "$TAG_WITHOUT_V" | grep -qE '^[0-9]+\.[0-9]+\.[0-9]+-nightly$'; then
+        # Tag nightly : v1.0.0-nightly
+        BUILD_TYPE="nightly"
+        VERSION=$(echo "$TAG_WITHOUT_V" | sed 's/-nightly$//')
+        echo "🌙 Mode NIGHTLY détecté"
+        echo "   Tag: $CI_COMMIT_TAG → Version: nightly-$VERSION"
+      elif echo "$TAG_WITHOUT_V" | grep -qE '^[0-9]+\.[0-9]+\.[0-9]+$'; then
+        # Tag release : v1.0.0
+        BUILD_TYPE="release"
+        VERSION="$TAG_WITHOUT_V"
+        echo "📦 Mode RELEASE détecté"
+        echo "   Tag: $CI_COMMIT_TAG → Version: $VERSION"
+      else
+        echo "❌ ERREUR : Le tag '$CI_COMMIT_TAG' n'est pas valide"
+        echo ""
+        echo "Formats acceptés :"
+        echo "  - Release : v1.2.3 ou 1.2.3"
+        echo "  - Nightly : v1.2.3-nightly"
+        exit 1
+      fi
+      
+      echo "VERSION=$VERSION" >> version.env
+      echo "BUILD_TYPE=$BUILD_TYPE" >> version.env
+  artifacts:
+    reports:
+      dotenv: "version.env"
+    expire_in: 1 hour
+
+# =============================================================================
+# BUILD - Construit et pousse les images vers le registry
+# =============================================================================
+build:backend:
+  stage: build
+  image: docker:24
+  services: *dind_service
+  needs:
+    - version
+  before_script:
+    - echo "$CI_REGISTRY_PASSWORD" | docker login -u "$CI_REGISTRY_USER" --password-stdin "$CI_REGISTRY"
+  script:
+    - echo "Construction du backend version $VERSION"
+    - docker build --build-arg APP_VERSION=$VERSION -t $BACKEND_IMAGE:$TAG_COMMIT ./api
+    - docker push $BACKEND_IMAGE:$TAG_COMMIT
+
+build:frontend:
+  stage: build
+  image: docker:24
+  services: *dind_service
+  needs:
+    - version
+  before_script:
+    - echo "$CI_REGISTRY_PASSWORD" | docker login -u "$CI_REGISTRY_USER" --password-stdin "$CI_REGISTRY"
+  script:
+    - echo "Construction du frontend version $VERSION"
+    - |
+      docker build \
+        --build-arg APP_VERSION=$VERSION \
+        --build-arg AZURE_CLIENT_ID="$AZURE_CLIENT_ID" \
+        --build-arg AZURE_CLIENT_SECRET="$AZURE_CLIENT_SECRET" \
+        --build-arg COOKIE_SECRET="$COOKIE_SECRET" \
+        --build-arg REDIRECT_URI="$REDIRECT_URI" \
+        -t $FRONTEND_IMAGE:$TAG_COMMIT ./frontend
+    - docker push $FRONTEND_IMAGE:$TAG_COMMIT
+
+push:backend:
+  stage: push
+  image: docker:24
+  services: *dind_service
+  needs:
+    - version
+    - build:backend
+  before_script:
+    - echo "$CI_REGISTRY_PASSWORD" | docker login -u "$CI_REGISTRY_USER" --password-stdin "$CI_REGISTRY"
+  script:
+    - docker pull $BACKEND_IMAGE:$TAG_COMMIT
+    - |
+      if [ "$BUILD_TYPE" = "nightly" ]; then
+        echo "🌙 Push NIGHTLY backend"
+        docker tag $BACKEND_IMAGE:$TAG_COMMIT $BACKEND_IMAGE:nightly-$VERSION
+        docker tag $BACKEND_IMAGE:$TAG_COMMIT $BACKEND_IMAGE:latest-nightly
+        docker push $BACKEND_IMAGE:nightly-$VERSION
+        docker push $BACKEND_IMAGE:latest-nightly
+      else
+        echo "📦 Push RELEASE backend"
+        # Tag version complète
+        docker tag $BACKEND_IMAGE:$TAG_COMMIT $BACKEND_IMAGE:$VERSION
+        docker push $BACKEND_IMAGE:$VERSION
+        # Tags major.minor et major
+        MAJOR=$(echo $VERSION | cut -d. -f1)
+        MINOR=$(echo $VERSION | cut -d. -f1-2)
+        docker tag $BACKEND_IMAGE:$TAG_COMMIT $BACKEND_IMAGE:$MAJOR
+        docker tag $BACKEND_IMAGE:$TAG_COMMIT $BACKEND_IMAGE:$MINOR
+        docker tag $BACKEND_IMAGE:$TAG_COMMIT $BACKEND_IMAGE:latest
+        docker push $BACKEND_IMAGE:$MAJOR
+        docker push $BACKEND_IMAGE:$MINOR
+        docker push $BACKEND_IMAGE:latest
+      fi
+
+push:frontend:
+  stage: push
+  image: docker:24
+  services: *dind_service
+  needs:
+    - version
+    - build:frontend
+  before_script:
+    - echo "$CI_REGISTRY_PASSWORD" | docker login -u "$CI_REGISTRY_USER" --password-stdin "$CI_REGISTRY"
+  script:
+    - docker pull $FRONTEND_IMAGE:$TAG_COMMIT
+    - |
+      if [ "$BUILD_TYPE" = "nightly" ]; then
+        echo "🌙 Push NIGHTLY frontend"
+        docker tag $FRONTEND_IMAGE:$TAG_COMMIT $FRONTEND_IMAGE:nightly-$VERSION
+        docker tag $FRONTEND_IMAGE:$TAG_COMMIT $FRONTEND_IMAGE:latest-nightly
+        docker push $FRONTEND_IMAGE:nightly-$VERSION
+        docker push $FRONTEND_IMAGE:latest-nightly
+      else
+        echo "📦 Push RELEASE frontend"
+        # Tag version complète
+        docker tag $FRONTEND_IMAGE:$TAG_COMMIT $FRONTEND_IMAGE:$VERSION
+        docker push $FRONTEND_IMAGE:$VERSION
+        # Tags major.minor et major
+        MAJOR=$(echo $VERSION | cut -d. -f1)
+        MINOR=$(echo $VERSION | cut -d. -f1-2)
+        docker tag $FRONTEND_IMAGE:$TAG_COMMIT $FRONTEND_IMAGE:$MAJOR
+        docker tag $FRONTEND_IMAGE:$TAG_COMMIT $FRONTEND_IMAGE:$MINOR
+        docker tag $FRONTEND_IMAGE:$TAG_COMMIT $FRONTEND_IMAGE:latest
+        docker push $FRONTEND_IMAGE:$MAJOR
+        docker push $FRONTEND_IMAGE:$MINOR
+        docker push $FRONTEND_IMAGE:latest
+      fi
