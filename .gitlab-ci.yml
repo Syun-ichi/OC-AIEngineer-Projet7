@@ -175,23 +175,23 @@ push:frontend:
 # =============================================================================
 deploy:portainer:
   stage: deploy
-  image: curlimages/curl:latest
-  # Le job ne se lance que si les étapes de push précédentes sont en succès
+  image: alpine:latest  # ✅ Utilisation d'une image autorisée
   needs:
     - push:backend
     - push:frontend
   script:
+    - echo "📦 Installation de curl..."
+    - apk add --no-cache curl  # ✅ Installation manuelle de curl
+    
     - echo "🚀 Tous les conteneurs sont dans le registre."
     - echo "📞 Appel du Webhook Portainer pour redéploiement..."
     
-    # Vérification basique pour éviter une erreur silencieuse
     - |
       if [ -z "$PORTAINER_WEBHOOK_URL" ]; then
         echo "❌ ERREUR : La variable PORTAINER_WEBHOOK_URL n'est pas définie."
         exit 1
       fi
 
-    # Appel du webhook (L'option -f permet de faire échouer le job si le retour n'est pas 200 OK)
     - curl -X POST -f "$PORTAINER_WEBHOOK_URL"
     - echo ""
     - echo "✅ Signal de déploiement envoyé avec succès."
