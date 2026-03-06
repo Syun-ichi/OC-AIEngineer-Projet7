@@ -39,7 +39,7 @@ services:
       STREAMLIT_SERVER_PORT: ${STREAMLIT_PORT:-8501}
       STREAMLIT_SERVER_ADDRESS: "0.0.0.0"
     ports:
-      - "30000:${STREAMLIT_PORT:-8501}"
+      - "0.0.0.0:30000:${STREAMLIT_PORT:-8501}"
 
 
 networks:
