@@ -86,10 +86,12 @@ build:backend:
     - echo "$CI_REGISTRY_PASSWORD" | docker login -u "$CI_REGISTRY_USER" --password-stdin "$CI_REGISTRY"
   script:
     - echo "Construction du backend version $VERSION"
-    - docker build \
-          --build-arg APP_VERSION=$VERSION \
-          --build-arg APPLICATIONINSIGHTS_CONNECTION_STRING=$APPLICATIONINSIGHTS_CONNECTION_STRING \
-          -t $BACKEND_IMAGE:$TAG_COMMIT ./app/api
+    - |
+      docker build \
+        --build-arg APP_VERSION=$VERSION \
+        --build-arg APPLICATIONINSIGHTS_CONNECTION_STRING=$APPLICATIONINSIGHTS_CONNECTION_STRING \
+        -t $BACKEND_IMAGE:$TAG_COMMIT \
+        ./app/api
     - docker push $BACKEND_IMAGE:$TAG_COMMIT
 
 build:frontend:
