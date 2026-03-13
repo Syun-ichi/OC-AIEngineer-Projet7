@@ -1,6 +1,7 @@
 stages:
   - version
   - build
+  - test
   - push
   - deploy
 
@@ -85,7 +86,7 @@ build:backend:
     - echo "$CI_REGISTRY_PASSWORD" | docker login -u "$CI_REGISTRY_USER" --password-stdin "$CI_REGISTRY"
   script:
     - echo "Construction du backend version $VERSION"
-    - docker build --build-arg APP_VERSION=$VERSION -t $BACKEND_IMAGE:$TAG_COMMIT ./app/api
+    - docker build --build-arg APP_VERSION=$VERSION APPLICATIONINSIGHTS_CONNECTION_STRING=$APPLICATIONINSIGHTS_CONNECTION_STRING -t $BACKEND_IMAGE:$TAG_COMMIT ./app/api
     - docker push $BACKEND_IMAGE:$TAG_COMMIT
 
 build:frontend:
@@ -102,6 +103,34 @@ build:frontend:
       docker build --build-arg APP_VERSION=$VERSION -t $FRONTEND_IMAGE:$TAG_COMMIT ./app/frontend
     - docker push $FRONTEND_IMAGE:$TAG_COMMIT
 
+# =============================================================================
+# TEST
+# =============================================================================
+test:backend:
+  stage: test
+  image: python:3.11-slim
+  needs:
+    - version
+  before_script:
+    - pip install --no-cache-dir --upgrade pip
+    - pip install --no-cache-dir -r app/api/requirements.txt
+    - pip install --no-cache-dir pytest pytest-cov httpx
+  script:
+    - pytest --cov=app/api --cov=textprocessor --cov-report=term --junitxml=report.xml
+  coverage: '/TOTAL.*\s+(\d+\%)/'
+  artifacts:
+    when: always
+    reports:
+      junit: report.xml
+    expire_in: 1 hour
+
+
+# =============================================================================
+# PUSH vers GitLab Container Registry - Ajoute les tags définitifs
+# =============================================================================
+# Release : image:1.0.0, image:1.0, image:1, image:latest
+# Nightly : image:nightly-1.0.0, image:latest-nightly
+
 push:backend:
   stage: push
   image: docker:24
@@ -109,6 +138,7 @@ push:backend:
   needs:
     - version
     - build:backend
+    - test:backend
   before_script:
     - echo "$CI_REGISTRY_PASSWORD" | docker login -u "$CI_REGISTRY_USER" --password-stdin "$CI_REGISTRY"
   script:

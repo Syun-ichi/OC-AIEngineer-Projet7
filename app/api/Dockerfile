@@ -3,6 +3,8 @@ FROM python:3.11-slim
 
 WORKDIR /app
 
+ARG APPLICATIONINSIGHTS_CONNECTION_STRING
+
 # Copier uniquement requirements.txt d'abord (pour le cache Docker)
 COPY . .
 
