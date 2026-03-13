@@ -38,7 +38,6 @@ services:
       STREAMLIT_SERVER_ADDRESS: "0.0.0.0"
     ports:
     - target: 8501
-      host_ip: 0.0.0.0
       published: 30000
       protocol: tcp
       mode: host
