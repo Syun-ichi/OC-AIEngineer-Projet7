@@ -115,7 +115,7 @@ test:backend:
   stage: test
   image: python:3.11-slim
   needs:
-    - version
+    - build:backend
   before_script:
     - pip install --no-cache-dir --upgrade pip
     - pip install --no-cache-dir -r app/api/requirements.txt
