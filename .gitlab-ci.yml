@@ -122,7 +122,7 @@ test:backend:
     - pip install --no-cache-dir pytest pytest-cov httpx
   script:
     - cd app/api
-    - pytest --cov=. --cov-report=term --junitxml=../report.xml
+    - pytest --junitxml=.../report.xml
   coverage: '/TOTAL.*\s+(\d+\%)/'
   artifacts:
     when: always
