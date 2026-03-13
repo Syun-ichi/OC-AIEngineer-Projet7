@@ -121,8 +121,8 @@ test:backend:
     - pip install --no-cache-dir -r app/api/requirements.txt
     - pip install --no-cache-dir pytest pytest-cov httpx
   script:
-    - export PYTHONPATH=$PYTHONPATH:$(pwd)/app/api
-    - pytest --cov=app/api --cov=textprocessor --cov-report=term --junitxml=report.xml
+    - cd app/api
+    - pytest --cov=. --cov-report=term --junitxml=../report.xml
   coverage: '/TOTAL.*\s+(\d+\%)/'
   artifacts:
     when: always
