@@ -17,20 +17,27 @@ try:
 except LookupError:
     nltk.download('stopwords', quiet=True)
 
+try:
+    nltk.data.find('corpora/wordnet')
+except LookupError:
+    nltk.download('wordnet', quiet=True)
+
 
 class TextPreprocessor:
     """
     Classe pour prétraiter le texte des tweets.
     """
 
-    def __init__(self, remove_stopwords: bool = True, stem: bool = False):
+    def __init__(self, remove_stopwords: bool = True, stem: bool = False, lemmmatize: bool = False):
         """
         Args:
             remove_stopwords: Supprimer les stopwords
             stem: Appliquer le stemming
+            lemmmatize: Appliquer le lemmatization
         """
         self.remove_stopwords = remove_stopwords
         self.stem = stem
+        self.lemmatize = lemmmatize
 
         if remove_stopwords:
             try:
@@ -45,6 +52,11 @@ class TextPreprocessor:
             self.stemmer = PorterStemmer()
         else:
             self.stemmer = None
+
+        if lemmmatize:
+            self.lemmatizer = nltk.stem.WordNetLemmatizer()
+        else:
+            self.lemmatizer = None
 
     def clean_text(self, text: str) -> str:
         """
@@ -110,9 +122,16 @@ class TextPreprocessor:
         if self.remove_stopwords:
             tokens = [t for t in tokens if t not in self.stop_words]
 
-        # Appliquer le stemming si demandé
-        if self.stem and self.stemmer:
-            tokens = [self.stemmer.stem(t) for t in tokens]
+
+
+        # Appliquer le lemmatization si demandé
+        if self.lemmatize and self.lemmatizer:
+            tokens = [self.lemmatizer.lemmatize(t) for t in tokens]
+        else:
+            # Si pas de lemmatization, utiliser le stemming si disponible
+            # Appliquer le stemming si demandé
+            if self.stem and self.stemmer:
+                tokens = [self.stemmer.stem(t) for t in tokens]
 
         return tokens
 
