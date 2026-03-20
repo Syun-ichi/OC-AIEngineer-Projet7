@@ -7,7 +7,6 @@ keras>=2.13.0
 
 # NLP
 nltk>=3.8.1
-spacy>=3.6.0
 transformers>=4.30.0
 
 # MLflow
