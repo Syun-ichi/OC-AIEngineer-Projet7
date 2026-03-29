@@ -1,240 +1,262 @@
-# ✈️ Vers une maîtrise de l’image de marque : le projet **Air Paradis**
+# ✈️ Air Paradis : Analyse de sentiments et industrialisation MLOps
 
-Dans le secteur aérien, la réputation d’une compagnie peut évoluer en quelques heures, voire en quelques minutes. Un retard de vol, une réponse client maladroite ou un message viral peuvent rapidement déclencher une vague de critiques sur les réseaux sociaux. Pour **Air Paradis**, la surveillance de l’opinion publique n’est donc pas un luxe : c’est un enjeu stratégique.
+## Introduction
 
-C’est dans cette logique qu’a été conçu un **prototype d’analyse de sentiment sur Twitter**, pensé pour transformer un flux massif de messages en informations exploitables. L’objectif n’était pas seulement de prédire si un tweet est positif ou négatif, mais de bâtir une solution crédible, mesurable et industrialisable. En bref : faire de l’IA utile, robuste et maintenable.
+Dans l'aérien, l'image de marque est volatile. Un tweet d'insatisfaction peut nuire à une compagnie en quelques minutes. Le projet **Air Paradis** dépasse le simple prototype pour proposer une solution industrielle capable d'identifier automatiquement ces sentiments.
 
----
-
-## 🎯 Objectif du projet
-
-Le projet Air Paradis répond à une problématique simple :
-
-> **Comment identifier automatiquement le ton émotionnel des tweets pour anticiper les signaux faibles et mieux gérer l’e-réputation ?**
-
-Cette question ouvre plusieurs usages concrets :
-
-- détecter rapidement un début de crise ;
-- mesurer l’impact d’une campagne marketing ;
-- prioriser les retours clients à traiter ;
-- suivre la perception globale de la marque ;
-- comparer différents types de modèles de NLP.
-
-Le prototype a donc été conçu comme une **chaîne complète**, allant du nettoyage des données jusqu’au suivi des modèles en production.
+C'est ici qu'intervient le **MLOps** : unifier l'expérimentation, le déploiement et la supervision. Un modèle performant ne suffit pas ; il doit être versionné, testé et capable d'évoluer avec les données réelles pour constituer un véritable outil d'aide à la décision.
 
 ---
 
-## 🧠 Une approche en trois niveaux
+## 1. Trois approches pour un même objectif
 
-Pour répondre à ce besoin, trois familles de modèles ont été explorées. L’idée était de comparer plusieurs compromis entre simplicité, performance et coût de calcul.
+Trois familles de modèles ont été explorées pour traiter les tweets, chacune offrant un compromis différent entre complexité et précision.
 
-### 1) Modèle simple : **TF-IDF + régression logistique**
+### 1.1 TF-IDF + Régression Logistique : La base robuste
+Cette approche classique transforme les tweets nettoyés en vecteurs numériques basés sur l'importance des mots. 
 
-C’est l’approche la plus rapide à mettre en place. Le texte est d’abord nettoyé, puis transformé en représentation numérique grâce à **TF-IDF** (*Term Frequency – Inverse Document Frequency*). Ensuite, un modèle de **régression logistique** est entraîné pour prédire le sentiment.
+* **Avantages :** Rapide, peu coûteuse en ressources et facile à interpréter. C’est une base de référence idéale.
+* **Limites :** En traitant le texte comme une simple collection de mots, elle ignore la structure des phrases et peine face à l'ironie ou aux nuances contextuelles.
 
-#### Pourquoi ce choix ?
-- entraînement très rapide ;
-- modèle léger ;
-- résultats souvent solides sur des textes courts ;
-- bonne interprétabilité.
+### 1.2 LSTM et Embeddings : La lecture séquentielle
+Le réseau de neurones récurrent **LSTM** (*Long Short-Term Memory*) prend en compte l'ordre des mots. Pour enrichir la compréhension, deux types d'**embeddings** ont été testés : **GloVe** (statistiques globales) et **fastText** (robuste aux fautes de frappe).
 
-#### Limites
-- perte du contexte ;
-- difficulté à gérer l’ironie, les négations ou les formulations ambigües ;
-- vision “sac de mots” qui ignore l’ordre des termes.
+* **Avantages :** Meilleure saisie des séquences et du style informel des tweets.
+* **Limites :** Pipeline plus complexe, entraînement plus long et sensibilité accrue aux hyperparamètres.
 
-> **En résumé :** excellent point de départ, mais insuffisant si l’on veut capturer les subtilités du langage naturel.
+### 1.3 BERT : L'ambition contextuelle
+S'appuyant sur une version légère de **BERT** (DistilBERT), cette approche interprète les mots **dans leur contexte** global plutôt qu'individuellement.
 
----
+* **Avantages :** Excellente gestion des ambiguïtés et de l'ironie. C'est le plafond de performance actuel en NLP.
+* **Limites :** Modèle lourd, lent à l'inférence et coûteux à déployer, exigeant une infrastructure plus solide.
 
-### 2) Modèle avancé : **LSTM + embeddings pré-entraînés**
+### 1.4 Ce que montrent les résultats
 
-Pour aller plus loin, le projet s’est orienté vers le **Deep Learning** avec une architecture **LSTM** (*Long Short-Term Memory*). Ce type de réseau est particulièrement adapté aux séquences de texte, car il peut mieux exploiter l’ordre des mots et les dépendances dans une phrase.
+> Il n’existe pas de “meilleur modèle” dans l’absolu, seulement des compromis différents selon l’objectif poursuivi.
 
-Afin d’enrichir la représentation des mots, deux types d’**embeddings** ont été testés :
+| Approche | Force principale | Limite principale | Usage pertinent |
+|---|---|---|---|
+| TF-IDF + régression logistique | Simplicité et rapidité | Peu de contexte | Prototype rapide, baseline |
+| LSTM + embeddings | Meilleure compréhension séquentielle | Complexité accrue | Compromis performance/coût |
+| BERT | Contextualisation avancée | Lourd et plus coûteux | Référence haute performance |
 
-- **GloVe**
-- **fastText**
+### Figure 1 — Comparaison des modèles
 
-#### GloVe
-GloVe fournit des représentations vectorielles apprises sur de grands corpus. Il capture de bonnes relations sémantiques entre les mots.
+| Métriques | Modèle simple | GloVe | FastText | BERT |
+|---|---:|---:|---:|---:|
+| Temps d’entraînement | 2,2 min | 9,3 min | 6,3 min | 1,4 h |
+| Accuracy | 0,763 | 0,772 | 0,773 | 0,769 |
+| Loss | 0,58 | 0,482 | 0,471 | 0,483 |
+| Precision | 0,754 | 0,763 | 0,760 | 0,761 |
+| Recall | 0,617 | 0,789 | 0,800 | 0,784 |
+| Score F1 | 0,679 | 0,776 | 0,780 | 0,772 |
 
-#### fastText
-fastText va plus loin en s’appuyant sur des sous-parties de mots, ce qui est utile pour gérer :
-- les fautes de frappe ;
-- les mots rares ;
-- les abréviations fréquentes dans les tweets.
-
-#### Pourquoi le LSTM est intéressant ?
-- il prend en compte la structure séquentielle ;
-- il comprend mieux le contexte local ;
-- il surpasse souvent les approches classiques sur des textes courts.
-
-> **Résultat global :** le modèle LSTM s’est révélé être un très bon compromis entre performance et coût d’exécution.
+Ce comparatif souligne un arbitrage essentiel : la rapidité du modèle simple, la finesse du LSTM et la haute performance — bien que coûteuse — de BERT. Ces approches s'inscrivent ainsi dans une stratégie d'industrialisation progressive et cohérente.
 
 ---
 
-### 3) Modèle de référence : **BERT**
+## 2. Penser le modèle comme un produit MLOps
 
-Enfin, le projet a évalué une approche plus ambitieuse avec **BERT**, plus précisément une version allégée de type **DistilBERT**. Les modèles de cette famille ont profondément changé le traitement automatique du langage, car ils comprennent un mot en fonction de son contexte.
+Le principal apport du projet ne se limite pas au choix de l’algorithme. La vraie valeur vient aussi de la manière dont le système a été structuré. Un modèle de machine learning n’a de sens que s’il peut être intégré dans un cadre fiable, suivi et maintenable. C’est exactement ce que permet une démarche **MLOps**.
 
-Par exemple, dans une phrase comme :
+### 2.1 Pourquoi le MLOps change la donne
 
-- “ce vol n’était pas mal”
-- “le service n’est pas incroyable”
+Le MLOps applique au machine learning les bonnes pratiques du génie logiciel et de l’exploitation en production. Il vise à rendre les modèles :
 
-la signification dépend fortement du contexte global, ce qu’un modèle contextuel gère beaucoup mieux qu’une approche classique.
+- **reproductibles** : relancer un entraînement dans des conditions comparables ;
+- **traçables** : conserver une mémoire claire des expériences ;
+- **versionnés** : savoir quelle version a été entraînée et avec quelles données ;
+- **testables** : valider automatiquement le comportement du pipeline ;
+- **déployables** : exposer le modèle via une API fiable ;
+- **observables** : suivre ses performances après mise en production.
 
-#### Atouts de BERT
-- excellente compréhension contextuelle ;
-- meilleure capture des nuances linguistiques ;
-- solide référence pour comparer les autres modèles.
+L’idée centrale est simple : un modèle ne doit pas être vu comme un artefact figé, mais comme un composant évolutif d’un système plus large. Les données changent, les usages changent, le contexte change. Le modèle doit donc être géré comme un produit vivant.
 
-#### Inconvénients
-- plus lourd ;
-- plus lent à entraîner ;
-- plus coûteux à déployer ;
-- moins adapté à une contrainte forte de calcul.
+### 2.2 Le suivi des expériences
 
-> **En pratique :** BERT joue ici le rôle de *gold standard*, utile pour la comparaison, mais pas forcément le meilleur choix pour une production légère.
+Le projet s’appuie sur un mécanisme de **tracking** pour enregistrer les éléments essentiels de chaque entraînement :
 
----
+- paramètres utilisés ;
+- architecture du modèle ;
+- métriques de validation ;
+- courbes de performance ;
+- artefacts générés.
 
-## 🧹 Préparer les données : la vraie bataille
+Ce suivi est indispensable pour comparer les runs et éviter de travailler “à l’aveugle”. Sans historique clair, il devient difficile de savoir pourquoi une version fonctionne mieux qu’une autre. Avec un bon tracking, chaque expérience alimente une base de connaissance utile à l’amélioration continue.
 
-Dans un projet NLP, la qualité des données est souvent plus déterminante que la sophistication du modèle. Les tweets sont des textes très bruités : ils contiennent des URLs, des mentions, des hashtags, des abréviations, des répétitions, des emojis, et parfois des formulations très familières.
+### Figure 2 — Tracking MLflow
 
-Le pipeline de préparation des données a donc consisté à :
+![Tracking MLflow](images/comparaison_mlflow.png)
 
-- charger un très grand dataset Twitter ;
-- harmoniser l’encodage ;
-- sélectionner uniquement les colonnes utiles ;
-- convertir les labels en format binaire ;
-- supprimer les lignes vides ou invalides ;
-- répartir les données en ensembles d’entraînement, de validation et de test ;
-- appliquer un prétraitement linguistique adapté.
+### 2.3 Le stockage et le registre des modèles
 
-### Le prétraitement textuel
-L’objectif était de transformer les tweets en entrées plus propres et plus cohérentes, sans supprimer les informations réellement utiles.
+Une fois entraînés, les modèles doivent être conservés dans un espace centralisé. Cela permet de les réutiliser, de les comparer, de les redéployer ou de revenir à une version précédente en cas de besoin.
 
-Ce prétraitement inclut généralement :
-- la suppression des éléments parasites ;
-- la normalisation des textes ;
-- la réduction du bruit lexical ;
-- éventuellement la lemmatisation ou le stemming ;
-- le retrait des stopwords selon le cas d’usage.
+Cette organisation présente plusieurs avantages :
 
-> **Point important :** trop nettoyer peut faire perdre de l’information, pas assez nettoyer peut noyer le modèle dans le bruit. Tout l’enjeu est de trouver le bon équilibre.
+- réutilisation du meilleur modèle ;
+- comparaison entre plusieurs versions ;
+- déploiement plus propre via une API ;
+- restauration rapide en cas de régression.
 
----
+La logique ne consiste donc pas seulement à “sauvegarder un fichier”. Elle consiste à organiser un **cycle de vie des modèles** clair et maîtrisé.
 
-## 📊 Résultats comparés
+### Figure 3 — Registre des modèles
 
-Les différents modèles ont permis d’évaluer plusieurs niveaux de performance, avec des compromis différents.
+![Registre des modèles](images/registre_modele.png)
 
-| Modèle | Atout principal | Limite principale |
-|---|---|---|
-| TF-IDF + régression logistique | Rapide et interprétable | Peu sensible au contexte |
-| LSTM + GloVe | Bonne compréhension séquentielle | Entraînement plus coûteux |
-| LSTM + fastText | Gère mieux les mots rares | Performances variables selon le corpus |
-| BERT | Très forte compréhension contextuelle | Modèle lourd et plus lent |
+### 2.4 La gestion des versions
 
-### Ce qu’on retient
-- **Le modèle simple** est idéal comme base robuste et rapide.
-- **Le LSTM** offre un excellent compromis pour aller plus loin.
-- **BERT** sert de référence haute performance, mais son coût opérationnel est plus élevé.
+Dans une logique MLOps, la version d’un modèle est aussi importante que sa performance. Elle permet de répondre à des questions très concrètes :
 
-Autrement dit, le “meilleur” modèle ne dépend pas uniquement de son score, mais aussi du contexte de déploiement.
+- quel modèle est actuellement en production ?
+- quelle version a été validée ?
+- sur quel jeu de données a-t-il été entraîné ?
+- quel changement a introduit une régression ?
 
----
+La version devient un véritable outil de gouvernance. Elle facilite le travail en équipe, sécurise les déploiements et rend possible un retour arrière si une nouvelle itération se révèle moins stable qu’attendu.
 
-## 🛠️ La valeur ajoutée du MLOps
+### 2.5 Les tests et la qualité logicielle
 
-Le projet ne s’arrête pas à l’entraînement des modèles. Une fois qu’un système d’IA commence à servir dans un contexte métier réel, il faut pouvoir le suivre, le versionner, le comparer et le maintenir. C’est là qu’intervient le **MLOps**.
+Dans un projet IA, les tests ne doivent pas se limiter aux performances du modèle. Il faut aussi vérifier les composants qui l’entourent : prétraitement, formats d’entrée et de sortie, cohérence des réponses et stabilité du pipeline.
 
-### Pourquoi le MLOps est essentiel ?
-Parce qu’un modèle IA n’est pas un objet figé. Il peut :
-- se dégrader avec le temps ;
-- rencontrer de nouvelles données ;
-- subir une dérive de performance ;
-- nécessiter de nouveaux entraînements.
+Les tests unitaires peuvent porter sur :
 
-### Les briques mises en place
-- **Tracking des expériences** : pour conserver les hyperparamètres, les métriques et les courbes.
-- **Versionnement des modèles** : pour suivre précisément les évolutions.
-- **Sauvegarde des artefacts** : pour faciliter le réemploi et les comparaisons.
-- **Organisation des runs** : pour éviter les tests “à l’aveugle”.
+- le nettoyage du texte ;
+- la validité des scores retournés ;
+- la cohérence des API ;
+- la disponibilité des endpoints ;
+- la robustesse du pipeline de prédiction.
 
-> **Résultat :** les expérimentations deviennent traçables, reproductibles et comparables.
+Cette discipline évite qu’un bon modèle soit rendu inutilisable par un problème d’intégration. En pratique, la qualité du système dépend autant du code autour du modèle que du modèle lui-même.
+
+### 2.6 Le déploiement du service
+
+Le projet a été conçu pour être exposé sous forme de service, avec une API permettant de demander une prédiction et de remonter un feedback. Cette architecture rend le modèle accessible à différents usages : interface web, outils métier, scripts d’analyse ou supervision automatique.
+
+Le déploiement a aussi été pensé dans une logique conteneurisée, afin de réduire les écarts entre développement et exécution. C’est un choix particulièrement pertinent en contexte MLOps, car il améliore la reproductibilité, la portabilité et la stabilité du système.
+
+### Figure 4 — API de prédiction
+
+![API de prédiction](images/interface_test.png)
 
 ---
 
-## 🚀 Du notebook au produit
+## 3. Surveiller ce qui se passe une fois en production
 
-Le vrai défi d’un projet IA n’est pas uniquement d’obtenir un bon score dans un notebook. C’est de transformer ce résultat en solution exploitable dans la durée.
+Un modèle de sentiment n’est réellement utile que s’il continue à bien fonctionner une fois confronté aux données réelles. Or, les messages publiés en production sont rarement identiques à ceux vus pendant l’entraînement. Le suivi post-déploiement devient donc une étape essentielle.
 
-Pour cela, le projet Air Paradis a été pensé avec une logique d’industrialisation :
+### 3.1 Traces et feedback via Azure Application Insights
 
-- séparation claire entre les étapes de préparation, entraînement et évaluation ;
-- sauvegarde locale des modèles ;
-- suivi des versions dans un registre ;
-- préparation à un déploiement ultérieur ;
-- capacité à réentraîner plus facilement.
+Le projet intègre une logique de **traces** remontées dans **Azure Application Insights**. Lorsqu’une prédiction semble erronée ou qu’un utilisateur signale un problème, l’événement est enregistré pour être analysé plus tard.
 
-Cette approche permet d’éviter le piège classique du “modèle de démonstration” qui fonctionne une fois, mais qui devient difficile à maintenir ensuite.
+Cette approche permet de :
 
----
+- repérer les mauvaises prédictions ;
+- mesurer leur fréquence ;
+- détecter des schémas récurrents ;
+- mieux comprendre les cas d’échec.
 
-## 📡 Supervision et amélioration continue
+En parallèle, un système de **feedback** permet aux utilisateurs de signaler explicitement les erreurs. Ce retour terrain est particulièrement précieux, car il offre une source d’information directement reliée à l’usage réel du modèle.
 
-Un modèle de sentiment en production doit être surveillé. Pourquoi ? Parce que le langage évolue, les usages changent, les expressions se transforment et le contexte métier n’est jamais complètement stable.
+### Figure 5 — Monitoring Azure Application Insights
 
-### Les risques à surveiller
-- apparition de nouveaux hashtags ;
-- changements dans le vocabulaire ;
-- hausse des faux positifs ou faux négatifs ;
-- baisse progressive des performances ;
-- cas mal classés à répétition.
+![Monitoring Azure Application Insights](images/Insights.png)
 
-### La boucle d’amélioration
-Le système doit permettre de :
+### 3.2 Le rôle des alertes
 
-1. **identifier les erreurs** ;
-2. **analyser les causes** ;
-3. **corriger les données ou la modélisation** ;
-4. **réentraîner une nouvelle version** ;
-5. **valider la nouvelle version avant déploiement**.
+La surveillance ne se limite pas à l’observation passive. Le projet prévoit aussi une logique d’alerte en cas de dérive. Si un volume important d’erreurs est détecté sur une période courte, l’équipe peut être prévenue rapidement.
 
-Cette logique de feedback continu est essentielle pour garder le modèle pertinent dans le temps.
+Ce mécanisme est utile pour :
+
+- détecter un bug dans le pipeline ;
+- repérer une baisse soudaine de performance ;
+- identifier une évolution du langage utilisé sur Twitter ;
+- éviter qu’un incident local ne se transforme en dégradation généralisée.
+
+On ne surveille alors pas seulement une API ou un modèle, mais un service qui doit rester fiable pour ses utilisateurs.
 
 ---
 
-## ✅ Ce que ce projet démontre
+## 4. Amélioration continue : analyser, corriger, réentraîner
 
-Le projet Air Paradis illustre plusieurs bonnes pratiques majeures en IA appliquée :
+Le monitoring n’a de valeur que s’il débouche sur une action. Un bon système de machine learning ne se contente pas d’observer : il apprend de ses erreurs.
 
-- commencer par un modèle simple pour établir une base de comparaison ;
-- tester des approches plus avancées pour capturer le contexte ;
-- mesurer les performances de façon rigoureuse ;
-- comparer précision, rappel, F1-score et coût d’exécution ;
-- penser à la maintenance dès la phase de conception ;
-- intégrer une vraie logique MLOps.
+### 4.1 Collecter les bons signaux
 
-En réalité, le projet montre qu’un système de sentiment analysis n’est pas seulement un exercice de classification. C’est aussi un **produit data**, avec des contraintes de qualité, de suivi, d’évolutivité et d’exploitation.
+La première étape consiste à centraliser les informations les plus utiles :
+
+- les prédictions émises ;
+- les feedbacks utilisateurs ;
+- les erreurs répétées ;
+- les périodes de dégradation ;
+- les types de textes les plus difficiles à traiter.
+
+Ces signaux constituent une base d’observation indispensable pour comprendre les limites du système.
+
+### 4.2 Lire les erreurs avec méthode
+
+Une fois les données collectées, il faut les analyser par catégories :
+
+- faux positifs ;
+- faux négatifs ;
+- tweets courts ou ambigus ;
+- présence d’ironie ;
+- mots nouveaux ou absents du vocabulaire ;
+- bruit lexical.
+
+Cette lecture permet de distinguer un problème de données, un problème de prétraitement ou un problème d’architecture. C’est une étape essentielle pour savoir où agir.
+
+### 4.3 Réentraîner de manière pilotée
+
+À partir des erreurs les plus fréquentes, il devient possible d’enrichir le dataset avec de nouveaux exemples corrigés. Le modèle est ensuite réentraîné dans un cadre contrôlé, puis comparé à la version précédente.
+
+Le cycle d’amélioration suit alors une logique simple :
+
+1. collecte des données de production ;
+2. identification des erreurs ;
+3. correction et annotation ;
+4. réentraînement ;
+5. validation sur un jeu de test ;
+6. déploiement de la nouvelle version si elle est meilleure.
+
+### 4.4 Vérifier qu’on améliore vraiment le système
+
+Avant de mettre une nouvelle version en production, il faut la comparer à la précédente sur des métriques stables :
+
+- accuracy ;
+- précision ;
+- rappel ;
+- F1-score ;
+- taux d’erreurs critiques.
+
+L’enjeu n’est pas seulement de faire progresser un score, mais de s’assurer qu’aucun comportement sensible ne se dégrade. En production, une amélioration partielle peut masquer une régression sur des cas importants.
+
+### Figure 6 — Flux d’amélioration continue
+
+
+```mermaid
+flowchart LR
+    A[Modèle en production] --> B[Prédictions]
+    B --> C[Traces & feedbacks]
+    C --> D[Azure Application Insights]
+    D --> E[Analyse des erreurs]
+    E --> F[Réentraînement]
+    F --> G[Validation]
+    G --> H{OK ?}
+    H -- Oui --> A
+    H -- Non --> E
+
+    I[Alertes] --> D
+```
+
 
 ---
 
-## 🌟 Conclusion
+## Conclusion
 
-Air Paradis avait besoin d’un outil capable d’analyser la tonalité des tweets pour mieux protéger son image de marque. Le prototype réalisé répond à cette ambition en combinant :
+Le projet Air Paradis montre qu’un système d’analyse de sentiment peut être conçu comme un véritable produit IA, et non comme une simple expérience de notebook. Les trois approches étudiées — modèle simple, LSTM et BERT — forment une progression logique entre rapidité, finesse linguistique et compréhension contextuelle.
 
-- une **préparation rigoureuse des données** ;
-- plusieurs **approches de modélisation** ;
-- une comparaison claire entre modèles simples, LSTM et BERT ;
-- et une **démarche MLOps** pour rendre le tout durable.
+Mais l’intérêt principal du projet réside aussi dans sa dimension **MLOps** : suivi des expériences, gestion des versions, stockage des modèles, tests, déploiement et supervision en production. Grâce à cette approche, le modèle ne s’arrête pas à l’entraînement. Il devient un service vivant, capable d’évoluer avec les données et les usages.
 
-Au final, la leçon principale est simple :
-
-> **Un bon modèle IA n’est pas seulement celui qui obtient le meilleur score. C’est celui qui répond le mieux au besoin réel, avec le bon niveau de complexité.**
-
-Pour Air Paradis, cela signifie disposer d’un système capable de suivre l’opinion publique, de repérer les signaux faibles et d’aider les équipes à réagir plus vite, avec plus de précision et moins d’effort manuel.
+Pour une compagnie comme Air Paradis, c’est précisément ce type de dispositif qui apporte de la valeur : un système capable de détecter les signaux faibles, d’éclairer la décision et de s’adapter dans le temps. En résumé, une IA utile, suivie et durable.
