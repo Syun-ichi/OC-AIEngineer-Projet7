@@ -21,7 +21,7 @@ Au-delà de la simple modélisation, ce projet intègre une approche **MLOps** c
 
 *   **Langage** : Python 3.12
 *   **Machine Learning / Deep Learning** : TensorFlow, Keras, Scikit-Learn, Transformers (Hugging Face)
-*   **NLP** : NLTK, Gensim, GloVe, fastText
+*   **NLP** : NLTK, GloVe, fastText
 *   **Backend / API** : FastAPI, Uvicorn, Pydantic
 *   **MLOps & Tracking** : MLflow
 *   **Tests** : Pytest
@@ -42,7 +42,6 @@ Au-delà de la simple modélisation, ce projet intègre une approche **MLOps** c
 ├── .env                    # Variables d'environnement
 ├── .gitlab-ci.yml          # Configuration pour le pipeline CI/CD
 ├── mlflow.db               # Base de données SQLite pour le tracking MLflow
-├── mlflow_config.py        # Configuration de l'environnement MLflow
 ├── docker-compose.yml      # Configuration pour lancer les services en local (conf. développement)
 ├── swarm-compose.yaml      # Configuration pour le déploiement Docker Swarm
 ├── requirements.txt        # Dépendances Python du projet
